@@ -368,7 +368,9 @@ def test_blueprint_contains_learning_transition_and_audio_actions() -> None:
     assert "Source handoff aborted because the pause/resume controller did not confirm paused." in text
     assert "Source handoff stopped with the media player paused because the soundbar did not confirm the requested input." in text
     assert "{% if has_configured_handoff_players %}" in text
-    assert "{% set ns.players = [latest_playing_entity] %}" in text
+    assert "{% set ns.players = [latest_playing_entity] %}" not in text
+    assert "{% set ns.players = [trigger_entity] %}" not in text
+    assert "and has_configured_handoff_players" in text
     assert 'for_each: "{{ handoff_players_to_pause }}"' in text
 
     pause_action = text.index("action: media_player.media_pause")
@@ -509,3 +511,52 @@ def test_blueprint_has_no_periodic_automation_triggers() -> None:
     for trigger_id, input_name in expected_source_triggers.items():
         source_trigger = next(item for item in triggers if item.get("id") == trigger_id)
         assert source_trigger["entity_id"] == {"!input": input_name}
+
+
+def _source_handoff_templates():
+    def walk(value):
+        if isinstance(value, dict):
+            if "variables" in value and isinstance(value["variables"], dict):
+                yield from value["variables"].items()
+            for item in value.values():
+                yield from walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from walk(item)
+
+    return dict(walk(_load_blueprint()["actions"]))
+
+
+def test_source_routing_without_explicit_controllers_does_not_pause_or_resume():
+    from jinja2.nativetypes import NativeEnvironment
+
+    templates = _source_handoff_templates()
+    env = NativeEnvironment()
+    env.globals["is_state"] = lambda entity, state: state == "playing"
+    ctx = dict(
+        source_start_handoff_needed=True,
+        source_start_eligible_handoff_players=[],
+        trigger_entity="media_player.tv",
+        latest_playing_entity="media_player.tv",
+        has_configured_handoff_players=False,
+        eligible_handoff_players=[],
+        source_start_handoff_players=[],
+        source_start_trigger_active=True,
+        assistant_source_active=False,
+        current_source="AUX",
+        effective_requested_source="eARC",
+    )
+    for key in ("source_start_handoff_players", "handoff_players_to_pause"):
+        assert env.from_string(templates[key]).render(**ctx) == []
+    assert env.from_string(templates["media_source_handoff_required"]).render(**ctx) is False
+
+    ctx["source_start_eligible_handoff_players"] = ["media_player.controller"]
+    ctx["eligible_handoff_players"] = ["media_player.controller"]
+    ctx["has_configured_handoff_players"] = True
+    assert env.from_string(templates["source_start_handoff_players"]).render(**ctx) == [
+        "media_player.controller"
+    ]
+    assert env.from_string(templates["handoff_players_to_pause"]).render(**ctx) == [
+        "media_player.controller"
+    ]
+    assert env.from_string(templates["media_source_handoff_required"]).render(**ctx) is True

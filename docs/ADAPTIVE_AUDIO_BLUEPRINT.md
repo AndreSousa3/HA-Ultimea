@@ -106,15 +106,16 @@ Here `media_player.mpd` does not switch the living-room bar to AUX merely becaus
 MPD is playing elsewhere. AUX is requested only when `wohnzimmer_tts` is playing.
 If AUX must change, MPD is paused for the handoff and resumed afterward.
 
-When explicit handoff controllers are configured for the target input, the mapped
-route trigger is **never** used as the pause target. If no handoff controller is
-configured, the blueprint retains backward compatibility and tries to pause the
-winning mapped media player itself.
+Pause/resume is opt-in through the existing per-input controller selectors.
+When none are configured for the target input, the blueprint switches inputs
+without issuing playback commands. This prevents a routing-only player's pause
+from activating unrelated media automations. To retain protected handoffs,
+explicitly select the playback controller for that input; avoid selecting
+a player whose temporary pause drives another automatic playback policy.
 
 The guarded handoff is:
 
-1. pause the active configured controller(s), or the winning route player only
-   when no controller is configured;
+1. pause the active explicitly configured controller(s);
 2. wait up to two seconds for every pause target to confirm `paused`; otherwise
    abort before changing the soundbar;
 3. allow a 150 ms guard;
@@ -127,11 +128,11 @@ The guarded handoff is:
 
 No pause is inserted when the bar is already on the player's mapped input.
 
-The temporary pause/resume naturally emits media-player state events. Those events
-are debounced for three seconds: if playback has resumed, the pause-triggered
-parallel routing run is discarded. A real pause/stop that remains in place still
-recalculates routing, so the next most-recent still-playing mapped player can take
-over automatically.
+For a route with explicitly configured controllers, a temporary pause can emit
+media-player state events. The ten-second pause guard discards the paused-edge
+routing run if playback has resumed. Without explicitly configured controllers,
+a real pause or stop is handled immediately. The guard only affects this
+blueprint; it cannot prevent other automations reacting to a protected pause.
 
 If no mapped assistant is active and no mapped media player is playing,
 **Fallback source when no mapped assistant or media player is active** is used.

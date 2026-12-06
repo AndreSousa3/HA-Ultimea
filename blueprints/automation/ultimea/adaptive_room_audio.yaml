@@ -31,7 +31,11 @@ blueprint:
     the configured Assistant input. When all mapped assistants return to idle,
     playing media-player mappings resume; the most recently started mapped player
     wins. If neither an assistant nor media player is active, the configured
-    fallback / legacy area-paired audio-input selector is used.
+    fallback / legacy area-paired audio-input selector is used. Source routing
+    does not pause or resume a player unless a pause/resume controller is
+    explicitly selected for the destination input. This avoids changing
+    playback state as a side effect of routing and triggering external media
+    automations.
 
     Optional per-zone normal-volume entities use the same area matching. Exactly
     one numeric entity in a soundbar's area overrides the global maximum/normal
@@ -929,9 +933,9 @@ actions:
   # Source-start fast path: a mapped player can begin producing audio almost
   # immediately after its state becomes playing. If an affected soundbar is off,
   # wake it immediately instead of waiting for the later routing block. If the bar
-  # is already on but needs another input, issue the pause request before the rest
-  # of the blueprint's policy calculations so the first words of TTS/announcements
-  # are not consumed while the soundbar changes input/EQ. The normal routing block
+  # is already on but needs another input, pause only explicitly selected upstream
+  # controllers before policy calculations. Never pause a route-monitoring player
+  # by default: its state may drive other automations. The normal routing block
   # below still owns source confirmation, switching and resume.
   - variables:
       trigger_id: "{{ trigger.id | default('') }}"
@@ -1066,8 +1070,6 @@ actions:
                 {% set ns.players = ns.players + [entity] %}
               {% endif %}
             {% endfor %}
-          {% elif trigger_entity != '' and is_state(trigger_entity, 'playing') %}
-            {% set ns.players = [trigger_entity] %}
           {% endif %}
         {% endif %}
         {{ ns.players }}
@@ -2111,9 +2113,10 @@ actions:
   # Optional assistant/media-player source routing. Active mapped assistants have
   # priority over media players. When a playing media player must move the bar to
   # another input, pause the optional upstream handoff controller(s) for that
-  # input (falling back to the mapped player only when no controller is configured),
-  # require confirmed paused state before touching the source, then resume the
-  # same controller(s) after the live source confirms/settles. A real active
+  # input only when explicitly configured, require confirmed paused state before
+  # touching the source, then resume the same controller(s) after the live source
+  # confirms/settles. Otherwise switch the source without interrupting playback.
+  # A real active
   # route (assistant active or mapped media player playing) may wake an off
   # soundbar; fallback/legacy selectors do
   # not wake it. With one selected ULTIMEA soundbar, mapped assistants/media
@@ -2147,11 +2150,9 @@ actions:
                       or bar_became_on
                       or bar_became_available) }}
         sequence:
-          # media_pause/media_play below intentionally cause a playing -> paused
-          # state change on the mapped player. Only that paused edge needs the
-          # transient-handoff guard. A real playback stop normally leaves playing
-          # for idle/off and must recalculate routing immediately instead of waiting
-          # through the ten-second handoff guard.
+          # Only explicitly configured protected handoffs need the transient
+          # pause guard. A routing-only player must react to real pauses promptly,
+          # just as it does to idle/off transitions.
           - if:
               - condition: template
                 value_template: >-
@@ -2161,7 +2162,8 @@ actions:
                      and trigger.from_state is not none
                      and trigger.to_state is not none
                      and trigger.from_state.state == 'playing'
-                     and trigger.to_state.state == 'paused' }}
+                     and trigger.to_state.state == 'paused'
+                     and source_start_configured_handoff_players | length > 0 }}
             then:
               - delay: "00:00:10"
               - if:
@@ -2261,6 +2263,7 @@ actions:
                         {% if obj is not none
                               and (obj.state == 'playing'
                                    or (source_start_trigger_active
+                                       and source_start_handoff_players | length > 0
                                        and entity == trigger_entity))
                               and ((ultimea_players is string or ultimea_players | length == 1)
                                    or (bar_area != '' and (area_id(entity) or '') == bar_area)) %}
@@ -2277,6 +2280,7 @@ actions:
                         {% if obj is not none
                               and (obj.state == 'playing'
                                    or (source_start_trigger_active
+                                       and source_start_handoff_players | length > 0
                                        and entity == trigger_entity))
                               and ((ultimea_players is string or ultimea_players | length == 1)
                                    or (bar_area != '' and (area_id(entity) or '') == bar_area)) %}
@@ -2293,6 +2297,7 @@ actions:
                         {% if obj is not none
                               and (obj.state == 'playing'
                                    or (source_start_trigger_active
+                                       and source_start_handoff_players | length > 0
                                        and entity == trigger_entity))
                               and ((ultimea_players is string or ultimea_players | length == 1)
                                    or (bar_area != '' and (area_id(entity) or '') == bar_area)) %}
@@ -2309,6 +2314,7 @@ actions:
                         {% if obj is not none
                               and (obj.state == 'playing'
                                    or (source_start_trigger_active
+                                       and source_start_handoff_players | length > 0
                                        and entity == trigger_entity))
                               and ((ultimea_players is string or ultimea_players | length == 1)
                                    or (bar_area != '' and (area_id(entity) or '') == bar_area)) %}
@@ -2325,6 +2331,7 @@ actions:
                         {% if obj is not none
                               and (obj.state == 'playing'
                                    or (source_start_trigger_active
+                                       and source_start_handoff_players | length > 0
                                        and entity == trigger_entity))
                               and ((ultimea_players is string or ultimea_players | length == 1)
                                    or (bar_area != '' and (area_id(entity) or '') == bar_area)) %}
@@ -2341,6 +2348,7 @@ actions:
                         {% if obj is not none
                               and (obj.state == 'playing'
                                    or (source_start_trigger_active
+                                       and source_start_handoff_players | length > 0
                                        and entity == trigger_entity))
                               and ((ultimea_players is string or ultimea_players | length == 1)
                                    or (bar_area != '' and (area_id(entity) or '') == bar_area)) %}
@@ -2365,6 +2373,7 @@ actions:
                           {% if obj is not none
                               and (obj.state == 'playing'
                                    or (source_start_trigger_active
+                                       and source_start_handoff_players | length > 0
                                        and entity == trigger_entity))
                                 and ((ultimea_players is string or ultimea_players | length == 1)
                                      or (bar_area != ''
@@ -2450,17 +2459,15 @@ actions:
                             {% set ns.players = ns.players + [entity] %}
                           {% endif %}
                         {% endfor %}
-                      {% elif latest_playing_entity != ''
-                            and (is_state(latest_playing_entity, 'playing')
-                                 or latest_playing_entity in source_start_handoff_players) %}
-                        {% set ns.players = [latest_playing_entity] %}
                       {% endif %}
                       {{ ns.players }}
                     media_source_handoff_required: >-
                       {{ not assistant_source_active
+                         and has_configured_handoff_players
                          and latest_playing_entity != ''
                          and (is_state(latest_playing_entity, 'playing')
                               or (source_start_trigger_active
+                                  and source_start_handoff_players | length > 0
                                   and latest_playing_entity == trigger_entity))
                          and current_source != effective_requested_source }}
                     routed_input_sound_mode: >-
