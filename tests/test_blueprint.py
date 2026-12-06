@@ -528,10 +528,10 @@ def _source_handoff_templates():
 
 
 def test_source_routing_without_explicit_controllers_does_not_pause_or_resume():
-    from jinja2.nativetypes import NativeEnvironment
+    from ast import literal_eval
 
     templates = _source_handoff_templates()
-    env = NativeEnvironment()
+    env = jinja2.Environment()
     env.globals["is_state"] = lambda entity, state: state == "playing"
     ctx = dict(
         source_start_handoff_needed=True,
@@ -546,17 +546,20 @@ def test_source_routing_without_explicit_controllers_does_not_pause_or_resume():
         current_source="AUX",
         effective_requested_source="eARC",
     )
+    def render(key):
+        return literal_eval(env.from_string(templates[key]).render(**ctx).strip())
+
     for key in ("source_start_handoff_players", "handoff_players_to_pause"):
-        assert env.from_string(templates[key]).render(**ctx) == []
-    assert env.from_string(templates["media_source_handoff_required"]).render(**ctx) is False
+        assert render(key) == []
+    assert render("media_source_handoff_required") is False
 
     ctx["source_start_eligible_handoff_players"] = ["media_player.controller"]
     ctx["eligible_handoff_players"] = ["media_player.controller"]
     ctx["has_configured_handoff_players"] = True
-    assert env.from_string(templates["source_start_handoff_players"]).render(**ctx) == [
+    assert render("source_start_handoff_players") == [
         "media_player.controller"
     ]
-    assert env.from_string(templates["handoff_players_to_pause"]).render(**ctx) == [
+    assert render("handoff_players_to_pause") == [
         "media_player.controller"
     ]
-    assert env.from_string(templates["media_source_handoff_required"]).render(**ctx) is True
+    assert render("media_source_handoff_required") is True
