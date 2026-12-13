@@ -4,6 +4,21 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.13b1
+
+### Added
+
+- Poseidon D50 (issue #43): dedicated capture-backed profile for power on/off, mute, volume, ARC/Optical/Bluetooth/AUX/USB and eight sound-mode selections. The exact D50 BLE advertisement identifies nickname-returning common v1 firmware. Custom EQ and Style can be selected using the verified frequency-table acknowledgements; editing curves and Style presets remains disabled.
+- Poseidon D80 (non-Boom, issue #44): dedicated profile with reporter-confirmed D80 Boom controls except X-Upmix. No Boom model number or X-Upmix writes are assigned.
+- Poseidon M100 (issue #48): Movie, Music, Voice, Night and Game mode selection, with a model-specific three-second acknowledgement timeout. Sport and other unverified writes remain disabled.
+- Added regression tests for device identification, command/profile isolation, source and mode mappings, captured table acknowledgements and direct-write rejection.
+
+### Notes for beta testers
+
+- Install this prerelease from HACS (Redownload / select the beta version), restart Home Assistant, and let the existing integration reconnect. Please report firmware, confirmed working controls, failures and fresh redacted diagnostics in the relevant issue.
+- D50 uses a conservative default volume control ceiling of 15, the highest explicit captured volume write, not a confirmed hardware maximum. Keep sound levels comfortable; the actual maximum can be configured once verified. INFO source codes other than the observed AUX read still need confirmation. Existing explicit volume-limit settings are retained.
+- Read-only models remain read-only until their write commands are verified. No changes to the latest stable release are intended.
+
 ## 2026.11.17b1
 
 ### Added
