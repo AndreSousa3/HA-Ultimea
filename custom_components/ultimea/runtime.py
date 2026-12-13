@@ -33,7 +33,7 @@ from .const import (
     SoundMode,
 )
 from .device import UltimeaCommandError, UltimeaDevice as BaseUltimeaDevice, UltimeaError
-from .profiles import decode_sound_mode_value, decode_source_value, profile_for_model
+from .profiles import can_write_feature, decode_sound_mode_value, decode_source_value, profile_for_model
 from .eq_style import build_style_payload, parse_d80_profile
 from .protocol import (
     EQ_CUSTOM_PROFILE,
@@ -73,9 +73,14 @@ class UltimeaDevice(BaseUltimeaDevice):
     def restore_capabilities(self, **kwargs: Any) -> None:
         """Restore persisted data and immediately restore verified model features."""
         super().restore_capabilities(**kwargs)
-        self.capabilities.features.update(
-            profile_for_model(self.identity.model).verified_features
+        profile = profile_for_model(self.identity.model)
+        self.identity.profile = profile.key
+        # Advanced audio capabilities cannot survive a change to an unrelated
+        # profile (e.g. a cached Boom X-Upmix capability on a non-Boom D80).
+        self.capabilities.features.difference_update(
+            {Feature.EQUALIZER, Feature.STYLE, Feature.XUPMIX} - profile.verified_features
         )
+        self.capabilities.features.update(profile.verified_features)
 
     async def async_start(self) -> None:
         """Prime cached reachability without BLE I/O during HA boot."""
@@ -247,7 +252,11 @@ class UltimeaDevice(BaseUltimeaDevice):
             self._clear_profile_curve()
         self.state.raw_sound_mode = value
         mode = decode_sound_mode_value(self.identity.model, value)
-        if mode is SoundMode.STYLE and not self.supports(Feature.STYLE):
+        if (
+            mode is SoundMode.STYLE
+            and not self.supports(Feature.STYLE)
+            and mode not in profile_for_model(self.identity.model).sound_mode_values
+        ):
             mode = None
         self.state.sound_mode = mode
 
@@ -258,26 +267,30 @@ class UltimeaDevice(BaseUltimeaDevice):
         self.state.raw_sound_mode = profile
         self.state.sound_mode = SoundMode.STYLE if profile == EQ_STYLE_PROFILE else SoundMode.CUSTOM
 
+    def _mode_table_value(self, frame: UltimeaFrame) -> int | None:
+        """Validate a captured selector ACK without publishing writable EQ gains."""
+        if (frame.group, frame.command) != (GROUP_CONTROL, CMD_SOUND_MODE):
+            return None
+        values = profile_for_model(self.identity.model).mode_table_ack_values
+        if not values:
+            return None
+        eq = parse_d80_profile(frame.data)
+        return eq.profile if eq is not None and eq.profile in values else None
+
     def _resolve_pending(self, frame: UltimeaFrame) -> None:
         """A profile read needs its full matching curve, not a one-byte mode ACK."""
         pending = self._pending
-        # M60 acknowledges Custom (02:04 08) with the complete 41-byte
-        # frequency-table response, rather than a separate one-byte echo.
+        # M60 and D50 acknowledge ordinary Custom/Style mode selection
+        # with a complete frequency table, not a separate one-byte echo.
+        mode_value = self._mode_table_value(frame)
         if (
-            pending is not None
-            and profile_for_model(self.identity.model).key == "poseidon_m60"
-            and pending[:2] == (GROUP_CONTROL, CMD_SOUND_MODE)
-            and pending[2] == bytes([EQ_STYLE_PROFILE])
+            mode_value is not None
+            and pending is not None
+            and pending[:3] == (GROUP_CONTROL, CMD_SOUND_MODE, bytes([mode_value]))
         ):
-            eq = parse_d80_profile(frame.data)
-            if (
-                (frame.group, frame.command) == (GROUP_CONTROL, CMD_SOUND_MODE)
-                and eq is not None
-                and eq.profile == EQ_STYLE_PROFILE
-            ):
-                if not pending[3].done():
-                    pending[3].set_result(frame)
-                return
+            if not pending[3].done():
+                pending[3].set_result(frame)
+            return
         if (
             self._profile_reply_expected is not None
             and pending is not None
@@ -295,17 +308,13 @@ class UltimeaDevice(BaseUltimeaDevice):
             self.state.raw_sound_mode = None
             self.state.sound_mode = None
         if frame.command == CMD_SOUND_MODE:
+            mode_value = self._mode_table_value(frame)
+            if mode_value is not None:
+                self._clear_profile_curve()
+                self._apply_sound_mode(mode_value)
+                return True
             eq = parse_d80_profile(frame.data)
             if eq is not None:
-                # M60 returns a 41-byte frequency table for its ordinary
-                # CUSTOM=08 selection. It is not a D80 editable Style curve.
-                if (
-                    decode_sound_mode_value(self.identity.model, eq.profile)
-                    is SoundMode.CUSTOM
-                    and not self.supports(Feature.EQUALIZER)
-                ):
-                    self._apply_sound_mode(eq.profile)
-                    return True
                 feature = Feature.STYLE if eq.profile == EQ_STYLE_PROFILE else Feature.EQUALIZER
                 if not self.supports(feature):
                     return False
@@ -334,7 +343,12 @@ class UltimeaDevice(BaseUltimeaDevice):
         if frame.command == INFO_SOUND_MODE and len(data) == 1:
             self._apply_sound_mode(data[0])
             return True
-        if frame.command == INFO_XUPMIX and len(data) == 1 and data[0] in (0, 1):
+        if (
+            frame.command == INFO_XUPMIX
+            and self.supports(Feature.XUPMIX)
+            and Feature.XUPMIX in profile_for_model(self.identity.model).verified_features
+            and len(data) == 1 and data[0] in (0, 1)
+        ):
             self.state.xupmix_enabled = bool(data[0])
             return True
         return super()._handle_info_frame(frame)
@@ -481,7 +495,7 @@ class UltimeaDevice(BaseUltimeaDevice):
 
     async def async_set_xupmix(self, enabled: bool) -> None:
         """Set D80 X-Upmix with 02:16 and verify through authoritative GET 01:18."""
-        if not self.supports(Feature.XUPMIX):
+        if not can_write_feature(self.identity.model, Feature.XUPMIX, self.capabilities.features):
             raise UltimeaCommandError("X-Upmix is not hardware-verified on this device")
 
         await self.async_query(GROUP_INFO, INFO_XUPMIX, timeout=1.5)
