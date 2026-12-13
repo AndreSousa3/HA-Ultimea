@@ -68,6 +68,7 @@ from .profiles import (
     decode_sound_mode_value,
     decode_source_value,
     profile_for_model,
+    resolve_reported_model,
     sound_mode_value_for_model,
     source_value_for_model,
 )
@@ -753,6 +754,11 @@ class UltimeaDevice:
             f"V{int.from_bytes(firmware_raw, 'little')}" if firmware_raw else None
         )
 
+        # The D50 V34 model GET returns the app nickname. Prefer the actual
+        # BLE advertisement, never a user-editable config-entry title.
+        info = bluetooth.async_last_service_info(self.hass, self.address, connectable=True)
+        advertised_name = info.name if info is not None else self.last_seen_name
+        model = resolve_reported_model(model, advertised_name, self._transport, protocol_version)
         profile = profile_for_model(model)
         self.identity = UltimeaIdentity(
             model=model,
@@ -1020,6 +1026,7 @@ class UltimeaDevice:
             feature=Feature.SOUND_MODE,
             refresh=lambda: self.async_query(GROUP_INFO, INFO_SOUND_MODE),
             is_expected=lambda: self.state.sound_mode is mode,
+            timeout=profile_for_model(self.identity.model).sound_mode_ack_timeout,
         )
 
     async def async_set_brightness(self, brightness: Brightness) -> None:

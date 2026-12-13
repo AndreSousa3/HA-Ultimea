@@ -20,7 +20,7 @@ from .const import (
     CONF_HEARTBEAT_INTERVAL, CONF_KEEP_CONNECTED, CONF_MODEL, CONF_PROFILE,
     CONF_PROTOCOL_VERSION, CONF_SERIAL, CONF_STANDBY_OPTIONS, CONF_TRANSPORT,
     CONF_VOLUME_MAX, DEFAULT_DISCONNECT_DELAY, DEFAULT_HEARTBEAT_INTERVAL,
-    DEFAULT_KEEP_CONNECTED, DEFAULT_VOLUME_MAX,
+    DEFAULT_KEEP_CONNECTED,
 )
 from .device import UltimeaError
 from .runtime import UltimeaDevice
@@ -40,7 +40,7 @@ _LOGGER = logging.getLogger(__name__)
 @dataclass(slots=True)
 class UltimeaRuntimeData:
     device: UltimeaDevice
-    volume_max: int
+    volume_max: int | None
 
 
 def _capability_updates(device: UltimeaDevice) -> dict:
@@ -265,7 +265,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     entry.runtime_data = UltimeaRuntimeData(
         device=device,
-        volume_max=options.get(CONF_VOLUME_MAX, DEFAULT_VOLUME_MAX),
+        volume_max=options.get(CONF_VOLUME_MAX),
     )
 
     entry.async_on_unload(

@@ -23,6 +23,8 @@ from .const import (
     CMD_SOURCE,
     CMD_VOLUME,
     CMD_XUPMIX,
+    DEFAULT_VOLUME_MAX,
+    TRANSPORT_COMMON,
     GROUP_CONTROL,
     GROUP_INFO,
     INFO_AUTO_STANDBY,
@@ -67,6 +69,9 @@ APK_CAPABILITY_VOCABULARY = frozenset(
     }
 )
 
+POSEIDON_D50_MODEL = "Poseidon D50"
+POSEIDON_D80_MODEL = "Poseidon D80"
+POSEIDON_M100_MODEL = "Poseidon M100"
 POSEIDON_D70_MODEL = "Poseidon D70"
 POSEIDON_M60_MODEL = "Poseidon M60"
 AURA_A40_MODEL = "Aura A40"
@@ -276,6 +281,10 @@ class UltimeaModelProfile:
     source_info_values: Mapping[int, Source] = field(default_factory=dict)
     source_names: Mapping[Source, str] = field(default_factory=dict)
     sound_mode_values: Mapping[SoundMode, int] = field(default_factory=dict)
+    # Full frequency-table acknowledgements for ordinary mode selections.
+    mode_table_ack_values: frozenset[int] = frozenset()
+    sound_mode_ack_timeout: float = 2.0
+    default_volume_max: int = DEFAULT_VOLUME_MAX
     power_on_supported: bool = True
     # Preserve D80's legacy disconnect fallback. D70's captured ACK is
     # authoritative and must not be replaced by a guessed OFF state.
@@ -349,6 +358,53 @@ D80_BOOM_PROFILE = UltimeaModelProfile(
     source_info_values=INFO_VALUE_TO_SOURCE,
     source_names=DEFAULT_SOURCE_NAMES,
 )
+# Issue #44: the owner tested the existing D80 Boom controls on the non-Boom
+# D80, with X-Upmix explicitly absent. Do not assign the Boom model number.
+D80_PROFILE = UltimeaModelProfile(
+    key="poseidon_d80",
+    verified=True,
+    verified_features=VERIFIED_D80_FEATURES - {Feature.XUPMIX},
+    wire_features={f: spec for f, spec in D80_WIRE_FEATURES.items() if f is not Feature.XUPMIX},
+    source_control_values=SOURCE_TO_VALUE,
+    source_info_values=INFO_VALUE_TO_SOURCE,
+    source_names=DEFAULT_SOURCE_NAMES,
+)
+
+# Issue #43: official-app HCI capture, V34. Only the five basic setters
+# were captured; 07/08 select modes but do not establish curve-write support.
+D50_PROFILE = UltimeaModelProfile(
+    key="poseidon_d50",
+    verified=True,
+    verified_features=VERIFIED_M60_FEATURES,
+    wire_features=M60_WIRE_FEATURES,
+    source_control_values=D70_SOURCE_CONTROL_VALUES,
+    source_info_values=D70_INFO_SOURCE_VALUES,
+    source_names=D70_SOURCE_NAMES,
+    sound_mode_values=SOUND_MODE_TO_VALUE,
+    mode_table_ack_values=frozenset({0x07, 0x08}),
+    # 15 is the highest captured explicit volume write, not the device max.
+    # Users can set the actual maximum in integration options once known.
+    default_volume_max=15,
+    power_on_supported=True,
+    power_off_disconnect_fallback=False,
+)
+
+# Issue #48: five selections tested in HA, three independently captured.
+# Sport, Custom, Style and all other writes are not established.
+M100_PROFILE = UltimeaModelProfile(
+    key="poseidon_m100",
+    verified=True,
+    verified_features=frozenset({Feature.SOUND_MODE}),
+    wire_features={Feature.SOUND_MODE: FeatureWireSpec(_info(INFO_SOUND_MODE), _control(CMD_SOUND_MODE))},
+    sound_mode_values={
+        mode: SOUND_MODE_TO_VALUE[mode]
+        for mode in (SoundMode.MOVIE, SoundMode.MUSIC, SoundMode.VOICE, SoundMode.NIGHT, SoundMode.GAME)
+    },
+    sound_mode_ack_timeout=3.0,
+    power_on_supported=False,
+    power_off_disconnect_fallback=False,
+)
+
 D70_PROFILE = UltimeaModelProfile(
     key="poseidon_d70",
     verified=True,
@@ -373,6 +429,7 @@ M60_PROFILE = UltimeaModelProfile(
     source_info_values=M60_INFO_SOURCE_VALUES,
     source_names=DEFAULT_SOURCE_NAMES,
     sound_mode_values=M60_SOUND_MODE_VALUES,
+    mode_table_ack_values=frozenset({0x08}),
     # A captured 02:09:01 ACK did not translate into reliable operational
     # power-on. Keep TURN_ON unavailable until it is hardware-proven.
     power_on_supported=False,
@@ -401,6 +458,12 @@ def profile_for_model(model: str | None) -> UltimeaModelProfile:
     normalized = (model or "").strip().casefold()
     if normalized == VERIFIED_MODEL.casefold():
         return D80_BOOM_PROFILE
+    if normalized == POSEIDON_D80_MODEL.casefold():
+        return D80_PROFILE
+    if normalized == POSEIDON_D50_MODEL.casefold():
+        return D50_PROFILE
+    if normalized == POSEIDON_M100_MODEL.casefold():
+        return M100_PROFILE
     if normalized == POSEIDON_D70_MODEL.casefold():
         return D70_PROFILE
     if normalized == POSEIDON_M60_MODEL.casefold():
@@ -412,6 +475,34 @@ def profile_for_model(model: str | None) -> UltimeaModelProfile:
     if model in APK_EMBEDDED_MODELS:
         return APK_COMMON_PROFILE
     return GENERIC_COMMON_PROFILE
+
+
+def resolve_reported_model(
+    model: str, advertised_name: str | None, transport: str | None,
+    protocol_version: int | None,
+) -> str:
+    """Recognize the D50's nickname-returning firmware using its BLE identity.
+
+    Only the exact advertised model (optionally with BLE suffix), common GATT
+    transport and v1 protocol are established by issue #43. Never promote a
+    nickname alone or override another explicit product identity.
+    """
+    if profile_for_model(model) is not GENERIC_COMMON_PROFILE:
+        return model
+    if model.strip().casefold().startswith(("poseidon ", "aura ", "apollo ", "skywave ", "nova ", "solo ")):
+        return model
+    advertised = (advertised_name or "").strip().casefold().removesuffix(" ble").rstrip()
+    if (
+        advertised == POSEIDON_D50_MODEL.casefold()
+        and transport == TRANSPORT_COMMON
+        and protocol_version == 1
+    ):
+        return POSEIDON_D50_MODEL
+    return model
+
+
+def default_volume_max_for_model(model: str | None) -> int:
+    return profile_for_model(model).default_volume_max
 
 
 def decode_source_value(
@@ -428,7 +519,9 @@ def decode_source_value(
         if profile.source_info_values:
             return profile.decode_info_source(value)
         return INFO_VALUE_TO_SOURCE.get(value)
-    return profile.decode_control_source(value) or VALUE_TO_SOURCE.get(value)
+    if profile.source_control_values:
+        return profile.decode_control_source(value)
+    return VALUE_TO_SOURCE.get(value)
 
 
 def source_value_for_model(model: str | None, source: Source) -> int | None:

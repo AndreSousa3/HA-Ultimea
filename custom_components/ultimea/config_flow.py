@@ -29,7 +29,6 @@ from .const import (
     DEFAULT_DISCOVERY_NAME,
     DEFAULT_KEEP_CONNECTED,
     DEFAULT_HEARTBEAT_INTERVAL,
-    DEFAULT_VOLUME_MAX,
     DISCOVERY_SERVICE_UUID,
     DOMAIN,
     ULTIMEA_MANUFACTURER_ID,
@@ -39,6 +38,8 @@ from .device import (
     UltimeaUnsupportedDeviceError,
     async_probe_device,
 )
+
+from .profiles import default_volume_max_for_model
 
 _FAMILY_PREFIXES = ("poseidon", "apollo", "nova", "aura", "solo", "skywave")
 
@@ -248,7 +249,7 @@ class UltimeaOptionsFlow(OptionsFlow):
                     ): vol.All(vol.Coerce(int), vol.Range(min=2, max=300)),
                     vol.Required(
                         CONF_VOLUME_MAX,
-                        default=options.get(CONF_VOLUME_MAX, DEFAULT_VOLUME_MAX),
+                        default=options.get(CONF_VOLUME_MAX, default_volume_max_for_model(self.config_entry.data.get(CONF_MODEL))),
                     ): vol.All(vol.Coerce(int), vol.Range(min=10, max=255)),
                     vol.Required(
                         CONF_HEARTBEAT_INTERVAL,

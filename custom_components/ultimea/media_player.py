@@ -27,6 +27,7 @@ from .profiles import (
     source_name_for_model,
     source_options_for_model,
     sound_modes_for_model,
+    default_volume_max_for_model,
 )
 
 SOURCE_NAMES = {
@@ -129,10 +130,16 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
     _attr_device_class = MediaPlayerDeviceClass.SPEAKER
     _unrecorded_attributes = frozenset({"entity_picture"})
 
-    def __init__(self, device, volume_max: int) -> None:
+    def __init__(self, device, volume_max: int | None) -> None:
         super().__init__(device)
         self._attr_unique_id = f"{device.identity.serial or device.address}_media_player"
-        self._volume_max = max(1, volume_max)
+        self._configured_volume_max = volume_max
+
+    @property
+    def _volume_max(self) -> int:
+        # Profile can be identified after entity setup (existing nickname entries).
+        value = self._configured_volume_max
+        return max(1, value if value is not None else default_volume_max_for_model(self.device.identity.model))
 
     def _can_write(self, feature: Feature) -> bool:
         return can_write_feature(
@@ -273,7 +280,8 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
             raw = await self.device.async_refresh_volume()
         if raw is None:
             raise HomeAssistantError("Unable to read the current ULTIMEA volume")
-        await self._run(self.device.async_set_volume(min(self._volume_max, raw + 1)))
+        if raw < self._volume_max:
+            await self._run(self.device.async_set_volume(raw + 1))
 
     async def async_volume_down(self) -> None:
         raw = self.device.state.raw_volume

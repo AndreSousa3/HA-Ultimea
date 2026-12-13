@@ -125,7 +125,7 @@ class Peer:
                 if self.device.identity.model == 'Poseidon M60' and data == b'\x08':
                     self.rx(group,command,bytes.fromhex(M60['custom_mode_response_data']))
                     return
-                reply=self.curves[data[0]]
+                reply=self.curves.get(data[0], data)
                 if self.short_ack:
                     self.rx(group,command,data)
                 if self.wrong_profile_first:
@@ -430,3 +430,86 @@ def test_style_translations_and_changelogs_match():
         assert names <= data['button'].keys()
         assert '{frequency}' in data['sensor']['style_band']['name']
     assert (ROOT/'CHANGELOG.md').read_bytes()==(COMPONENT/'CHANGELOG.md').read_bytes()
+
+
+
+@pytest.mark.parametrize("value", [7, 8])
+def test_d50_captured_frequency_table_selects_mode_without_curve_writes(code, value):
+    async def run():
+        dev, peer = device_with_peer(code, model="Poseidon D50")
+        # Issue #43: both mode selections return the captured 10-band table.
+        peer.curves[value] = bytes([value]) + bytes.fromhex(
+            "1f0000003e0000007d000000fa000000f4010000e8030000d0070000a00f0000401f0000803e0000"
+        )
+        mode = code.const.SoundMode.CUSTOM if value == 7 else code.const.SoundMode.STYLE
+        await dev.async_set_sound_mode(mode)
+        assert peer.trace[-1] == (2, 4, bytes([value]))
+        assert dev.state.sound_mode is mode
+        assert dev.state.eq_profile_id is None
+        assert dev.state.eq_band_gains_tenths_db is None
+        assert not dev.supports(code.const.Feature.EQUALIZER)
+        assert not dev.supports(code.const.Feature.STYLE)
+    asyncio.run(run())
+
+
+def test_m100_only_verified_modes_and_three_second_ack(code):
+    async def run():
+        dev, peer = device_with_peer(code, model="Poseidon M100")
+        original = dev._async_request
+        calls = []
+
+        async def record(group, command, data=b"", **kwargs):
+            if (group, command) == (2, 4):
+                calls.append((data, kwargs["timeout"]))
+            return await original(group, command, data, **kwargs)
+
+        dev._async_request = record
+        for mode in (code.const.SoundMode.MOVIE, code.const.SoundMode.MUSIC,
+                     code.const.SoundMode.VOICE, code.const.SoundMode.NIGHT,
+                     code.const.SoundMode.GAME):
+            await dev.async_set_sound_mode(mode)
+            assert dev.state.sound_mode is mode
+        assert calls == [(bytes([v]), 3.0) for v in (1, 2, 3, 5, 6)]
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev.async_set_sound_mode(code.const.SoundMode.SPORT)
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev.async_set_volume(10)
+        assert len(calls) == 5
+    asyncio.run(run())
+
+
+def test_non_boom_d80_rejects_xupmix_even_if_cached(code):
+    async def run():
+        dev, peer = device_with_peer(code, model="Poseidon D80")
+        dev.restore_capabilities(features=["xupmix"])
+        assert not dev.supports(code.const.Feature.XUPMIX)
+        assert dev.supports(code.const.Feature.EQUALIZER)
+        dev.capabilities.features.add(code.const.Feature.XUPMIX)
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev.async_set_xupmix(True)
+        assert not peer.trace
+    asyncio.run(run())
+
+
+def test_d50_nickname_identity_uses_ble_advertisement(code):
+    async def run():
+        dev, peer = device_with_peer(code, model="Office Surround")
+        code.bluetooth.async_last_service_info = lambda *a, **k: SimpleNamespace(
+            rssi=-50, name="Poseidon D50"
+        )
+        original = dev.async_query
+
+        async def query(group, command, **kwargs):
+            if (group, command) == (1, 2):
+                return b"Office Surround"
+            return await original(group, command, **kwargs)
+
+        dev.async_query = query
+        identity = await dev.async_refresh_identity()
+        assert identity.model == "Poseidon D50"
+        assert identity.profile == "poseidon_d50"
+        await dev.async_detect_capabilities()
+        assert dev.supports(code.const.Feature.POWER)
+        assert dev.supports(code.const.Feature.SOUND_MODE)
+        assert code.profiles.can_turn_on(identity.model, dev.capabilities.features)
+    asyncio.run(run())

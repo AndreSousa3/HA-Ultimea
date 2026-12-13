@@ -35,6 +35,9 @@
 | Device/protocol | Status |
 | --- | --- |
 | ULTIMEA Poseidon D80 Boom (U2623) | ✅ Hardware verified |
+| ULTIMEA Poseidon D80 (non-Boom) | Reporter-tested D80 controls except X-Upmix ([#44](https://github.com/Chreece/HA-Ultimea/issues/44)) |
+| ULTIMEA Poseidon D50 | Capture-backed power on/off, mute, volume, five inputs and eight mode selections ([#43](https://github.com/Chreece/HA-Ultimea/issues/43)) |
+| ULTIMEA Poseidon M100 | Reporter-tested Movie, Music, Voice, Night and Game sound-mode selection; other writes disabled ([#48](https://github.com/Chreece/HA-Ultimea/issues/48)) |
 | ULTIMEA Poseidon D70 | 🧪 Reporter-confirmed: volume, ARC/Optical/Bluetooth/AUX/USB, mute and power-off; BLE power-on unavailable |
 | ULTIMEA Poseidon M60 | ✅ Wire verified: power-off, volume, mute, eARC/Optical/Bluetooth/USB and Movie/Music/Voice/Sport/Night/Game/Custom modes; BLE power-on unavailable |
 | ULTIMEA Aura A40 (V56) | 🧪 Confirmed BLE discovery and read-only state; no verified write controls |
@@ -108,6 +111,14 @@ The INFO source decoder is restricted to the D70's documented inputs
 (no HDMI). EQ and sound-mode writes remain disabled because the capture
 does not prove them. See [issue #4](https://github.com/Chreece/HA-Ultimea/issues/4).
 The D80 and Aura A40 profiles remain independent.
+
+## Poseidon D50, D80 (non-Boom) and M100 support
+
+- **D50 (V34):** the model query may return an app nickname. The exact D50 BLE advertisement plus the common v1 protocol identifies it without matching arbitrary nicknames. ARC, Optical, Bluetooth, AUX and USB use control values 00–04. Power on and off, mute, volume, and all eight mode selections are capture-backed. Custom EQ and Style selection acknowledge with frequency tables; editing gains or Style presets is not yet verified. Volume uses a conservative default control ceiling of 15 (highest explicitly captured write), not a claim about hardware maximum. Set the actual maximum in integration options once confirmed. Other INFO source mappings beyond the observed AUX read follow the captured control enum and need hardware confirmation.
+- **D80 (non-Boom):** the owner reported successful D80 Boom controls except X-Upmix; the dedicated profile excludes that feature.
+- **M100:** five sound modes were tested in HA. Sport and all other write controls remain disabled until evidence is provided. The mode ACK timeout is three seconds to accommodate the reported 2.1–2.2 second responses.
+
+Existing entries should gain supported controls on reconnect/reload; a nickname-only D50 requires its model advertisement to be visible. These new profiles require further hardware validation.
 
 ## Poseidon M60 support
 
