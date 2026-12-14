@@ -1,8 +1,6 @@
-# Poseidon D80 Boom BLE protocol notes
+# ULTIMEA BLE protocol notes
 
-Protocol documentation for ULTIMEA integration release `2026.09.05.4`.
-
-The mappings below were recovered from the official ULTIMEA Android application and validated against a physical Poseidon D80 Boom. The integration remains capability-driven for other app-capable ULTIMEA models; D80-specific advanced controls are enabled only by the verified D80 profile.
+The original mappings were recovered from the official ULTIMEA Android application and validated against a physical Poseidon D80 Boom. Later model-specific evidence is documented separately below. The integration remains capability-driven; only explicitly supported model profiles expose verified setters.
 
 ## GATT
 
@@ -264,6 +262,34 @@ entities or Style actions are added. Volume status uses the raw level without
 assuming a 100-step range.
 
 Source: [issue #40](https://github.com/Chreece/HA-Ultimea/issues/40).
+
+## Poseidon D50 (issue #43)
+
+The [V34 official-app capture](https://github.com/Chreece/HA-Ultimea/issues/43#issuecomment-7042236279) records 164 ULTIMEA frames with matching control echoes. INFO 01:02 returns the app nickname instead of the model. The exact D50 Bluetooth advertisement (with optional BLE suffix), common 8D11/8D22 transport and protocol v1 identify this nickname-returning model; arbitrary nicknames alone do not enable the profile.
+
+| Control | SET | INFO | Captured values |
+|---|---|---|---|
+| Power | `02:09` | `01:0D` | Off `00`, On `01`; reconnect and BLE wake demonstrated |
+| Volume | `02:03` | `01:07` | Absolute values 5–15 explicitly written; maximum not established |
+| Mute | `02:0A` | `01:0E` | On `00`, Off `01` |
+| Source | `02:02` | `01:06` | ARC `00`, Optical `01`, Bluetooth `02`, AUX `03`, USB `04`; AUX readback observed |
+| Sound mode | `02:04` | `01:08` | Movie `01`, Music `02`, Voice `03`, Sport `04`, Night `05`, Game `06`, Custom EQ `07`, Style `08` |
+
+The D50 uses the D70 source enum; INFO mappings other than AUX still need confirmation. Custom EQ and Style selection return complete 41-byte frequency-table acknowledgements. These prove selection, not writable EQ gains or Style presets. Those controls, X-Upmix and unverified settings remain disabled. The conservative default volume ceiling of 15 is the highest explicit captured write, not a claim about hardware maximum; an explicit configured volume maximum is retained. The valid non-complement safe-code response is accepted. Dedicated HA profile introduced in beta 2026.12.13b1; integration hardware testing remains outstanding.
+
+## Poseidon D80 (non-Boom, issue #44)
+
+The [owner's report](https://github.com/Chreece/HA-Ultimea/issues/44#issuecomment-7601077968) confirms that the D80 Boom controls worked with their local non-Boom implementation except X-Upmix, which is not available. The separate `poseidon_d80` profile therefore inherits the D80 control mapping excluding X-Upmix and does not assign the Boom model number U2623. Cached X-Upmix capability is removed and direct X-Upmix writes are blocked. Official beta hardware confirmation and a firmware-specific patch/capture are still welcome.
+
+## Poseidon M100 (issue #48)
+
+The [original report](https://github.com/Chreece/HA-Ultimea/issues/48) establishes common 8D11/8D22 transport, protocol v1, exact model `Poseidon M100`, INFO `01:08` and CONTROL `02:04` sound-mode mapping. Movie `01`, Music `02` and Voice `03` have explicit official-app captures; Night `05` and Game `06` have live HA write/readback confirmation. The [beta test](https://github.com/Chreece/HA-Ultimea/issues/48#issuecomment-7682272251) confirms all five modes via an ESPHome Bluetooth proxy with keep_connected disabled. Sport `04` and other writes remain unverified and disabled. A three-second ACK timeout covers the reported 2.1–2.2 second echoes. The mode-linked `02:16` push does not establish an X-Upmix SET mapping.
+
+Beta 2026.12.14b1 retains scalar sound-mode state across disconnects for profiles without editable EQ/Style, fixes idle teardown/request races, and requires a fresh matching mode INFO reply after a missed SET ACK. The original reporter's transient disconnect has not yet been reproduced on hardware with the fix. Additional official-app captures are requested for Sport, power, mute, volume, source, tone, surround and X-Upmix.
+
+## Runtime synchronization
+
+The first full identity/capability/state refresh runs after Home Assistant startup; reloads refresh immediately when HA is running. Home Assistant's shared Bluetooth manager selects a local adapter or connectable proxy. The integration does not control global Bluetooth scanning. Each new BLE session authenticates before dependent requests. An idle timer releases on-demand connections only after active requests finish; cached scalar modes cannot verify an unacknowledged write. Editable D80 EQ/Style curves remain session-bound, and background curve reads require fresh current-mode confirmation rather than activating a remembered profile. Unknown capability flags and unsupported model commands do not enable writes.
 
 ## Custom EQ and Custom Style
 
