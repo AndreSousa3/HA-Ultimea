@@ -22,7 +22,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     if runtime.device.supports(Feature.STYLE):
         entities.extend(UltimeaStyleBand(runtime.device, i, hz) for i, hz in enumerate(EQ_FREQUENCIES_HZ))
     # Give models with read-only evidence visible status sensors.
-    if profile_for_model(runtime.device.identity.model).key in {"aura_a40", "aura_a60_pro"}:
+    if profile_for_model(runtime.device.identity.model).observed_state_sensors:
         entities.extend(
             UltimeaObservedStateSensor(runtime.device, feature)
             for feature in (Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE)
@@ -72,7 +72,7 @@ class UltimeaCapabilitiesSensor(UltimeaEntity, SensorEntity):
 
 
 class UltimeaObservedStateSensor(UltimeaEntity, SensorEntity):
-    """Visible read-only Aura states; never sends any SET commands."""
+    """Visible read-only states; never sends any SET commands."""
 
     _OBSERVED = {
         Feature.VOLUME: ("observed_volume", "mdi:volume-high"),

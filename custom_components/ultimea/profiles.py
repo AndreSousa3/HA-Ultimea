@@ -72,6 +72,8 @@ APK_CAPABILITY_VOCABULARY = frozenset(
 POSEIDON_D50_MODEL = "Poseidon D50"
 POSEIDON_D80_MODEL = "Poseidon D80"
 POSEIDON_M100_MODEL = "Poseidon M100"
+POSEIDON_M20_PRO_MODEL = "Poseidon M20 Pro"
+APOLLO_S40_PRO_MODEL = "Apollo S40 Pro"
 POSEIDON_D70_MODEL = "Poseidon D70"
 POSEIDON_M60_MODEL = "Poseidon M60"
 AURA_A40_MODEL = "Aura A40"
@@ -285,6 +287,8 @@ class UltimeaModelProfile:
     mode_table_ack_values: frozenset[int] = frozenset()
     sound_mode_ack_timeout: float = 2.0
     default_volume_max: int = DEFAULT_VOLUME_MAX
+    observed_state_sensors: bool = False
+    poll_observed_state: bool = False
     power_on_supported: bool = True
     # Preserve D80's legacy disconnect fallback. D70's captured ACK is
     # authoritative and must not be replaced by a guessed OFF state.
@@ -401,6 +405,8 @@ M100_PROFILE = UltimeaModelProfile(
         for mode in (SoundMode.MOVIE, SoundMode.MUSIC, SoundMode.VOICE, SoundMode.NIGHT, SoundMode.GAME)
     },
     sound_mode_ack_timeout=3.0,
+    # Issue #48: deep standby stopped BLE advertising for eight hours;
+    # waking by TV/eARC restored visibility. Do not promise BLE wake.
     power_on_supported=False,
     power_off_disconnect_fallback=False,
 )
@@ -441,16 +447,40 @@ APK_COMMON_PROFILE = UltimeaModelProfile(
 A40_PROFILE = UltimeaModelProfile(
     key="aura_a40",
     verified=False,
+    observed_state_sensors=True,
     # Explicit INFO read mapping only. No feature is proven writable on A40.
     source_info_values=A40_INFO_SOURCE_VALUES,
 )
 A60_PRO_PROFILE = UltimeaModelProfile(
     key="aura_a60_pro",
     verified=False,
+    observed_state_sensors=True,
     # Issue #40: V57 reports INFO 01:06=10 while on eARC. No other
     # source code or CONTROL write was captured; do not inherit D80 enums.
     source_info_values={0x10: Source.EARC},
 )
+# Issue #45: V36 reporter verified live remote changes for volume, mute,
+# input and sound mode. No SET bytes were supplied. Preserve the existing
+# successful common INFO decoding; do not infer a new wire enum or setters.
+APOLLO_S40_PRO_PROFILE = UltimeaModelProfile(
+    key="apollo_s40_pro",
+    verified=False,
+    model_number="U3301",
+    observed_state_sensors=True,
+    power_on_supported=False,
+)
+
+# Issue #46: V17 common v1 GETs work through an ESPHome proxy, but physical
+# remote changes produce no observed notifications. Poll proven readable
+# capabilities on an existing persistent connection only.
+M20_PRO_PROFILE = UltimeaModelProfile(
+    key="poseidon_m20_pro",
+    verified=False,
+    observed_state_sensors=True,
+    poll_observed_state=True,
+    power_on_supported=False,
+)
+
 GENERIC_COMMON_PROFILE = UltimeaModelProfile(key="generic_common", verified=False)
 
 
@@ -468,6 +498,10 @@ def profile_for_model(model: str | None) -> UltimeaModelProfile:
         return D70_PROFILE
     if normalized == POSEIDON_M60_MODEL.casefold():
         return M60_PROFILE
+    if normalized == APOLLO_S40_PRO_MODEL.casefold():
+        return APOLLO_S40_PRO_PROFILE
+    if normalized == POSEIDON_M20_PRO_MODEL.casefold():
+        return M20_PRO_PROFILE
     if normalized == AURA_A40_MODEL.casefold():
         return A40_PROFILE
     if normalized == AURA_A60_PRO_MODEL.casefold():
