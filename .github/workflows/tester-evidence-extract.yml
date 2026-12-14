@@ -1,0 +1,76 @@
+name: Extract tester evidence (one-off)
+on:
+  push:
+    branches:
+      - evidence/f40-20261214
+permissions:
+  contents: read
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch and filter published issue attachments
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          fetch() {
+            curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --max-time 45 --max-filesize 33554432 --output "$2" "$1"
+          }
+          if fetch 'https://github.com/user-attachments/files/36343314/btsnoop_hci_20261214_182759.log' "$tmp/f40.log"; then
+            echo "F40 capture downloaded; format and numeric frames only:"
+            python3 scripts/extract-ultimea-snoop.py "$tmp/f40.log" || echo 'Unsupported or incomplete capture; no raw data printed.'
+          else
+            echo 'F40 capture could not be downloaded.'
+          fi
+          fetch 'https://github.com/user-attachments/files/36092950/config_entry-ultimea-01M8SM7QQKR8FFNBY6VNEQ9EG5.json' "$tmp/f40.json" || true
+          fetch 'https://github.com/user-attachments/files/36339359/config_entry-ultimea-01M8KCG1QKXFRVY90W87F41P2V.json' "$tmp/s40.json" || true
+          fetch 'https://github.com/user-attachments/files/36052061/config_entry-ultimea-01M9BCFEQE3XM2GJRQKTGTPNBK.json' "$tmp/m20.json" || true
+          python3 - "$tmp" <<'PY'
+          import json, pathlib, re, sys
+          root = pathlib.Path(sys.argv[1])
+          for name, expected in [('f40','Skywave F40'),('s40','Apollo S40 Pro'),('m20','Poseidon M20 Pro')]:
+              path = root / (name + '.json')
+              if not path.exists():
+                  continue
+              try:
+                  doc = json.loads(path.read_text())
+                  data = doc.get('data', doc)
+                  runtime = data.get('runtime', {})
+                  identity = runtime.get('identity', {})
+                  config = data.get('config_entry', {})
+                  model = identity.get('model', config.get('model'))
+                  firmware = identity.get('firmware', config.get('firmware'))
+                  state = runtime.get('state', {})
+                  result = {'model_matches_expected': model == expected}
+                  if isinstance(firmware, str) and re.fullmatch(r'V[0-9]{1,5}', firmware):
+                      result['firmware'] = firmware
+                  version = identity.get('protocol_version', config.get('protocol_version'))
+                  if isinstance(version, int) and 0 <= version <= 255:
+                      result['protocol_version'] = version
+                  transport = runtime.get('transport', config.get('transport'))
+                  if transport in ('common_8d11_8d22','custom_8d55_8d66'):
+                      result['transport'] = transport
+                  flags = runtime.get('raw_ability_flags', config.get('ability_flags', []))
+                  if isinstance(flags, list) and len(flags) <= 64 and all(isinstance(x,int) and 0 <= x <= 255 for x in flags):
+                      result['ability_flags'] = flags
+                  known_features = {'power','mute','volume','source','sound_mode','brightness','screen_timeout','prompt_sound','auto_standby','xupmix','equalizer','style'}
+                  features = runtime.get('features', config.get('capabilities', []))
+                  if isinstance(features,list):
+                      result['read_features'] = [x for x in features if isinstance(x,str) and x in known_features]
+                  safe = {}
+                  for key in ('power','muted','raw_volume','raw_source','raw_sound_mode','screen_on','standby_minutes'):
+                      v = state.get(key)
+                      if v is None or isinstance(v,(bool,int)) and 0 <= v <= 65535:
+                          safe[key] = v
+                  for key, allowed in {'source':{'earc','hdmi','optical','aux','bluetooth','usb'},'sound_mode':{'movie','music','voice','sport','night','game','custom','style'}}.items():
+                      v=state.get(key)
+                      if isinstance(v,str) and v in allowed:
+                          safe[key]=v
+                  result['state'] = safe
+                  print(name + ' filtered diagnostic: ' + json.dumps(result))
+              except (ValueError,TypeError,AttributeError,KeyError):
+                  print(name + ' diagnostic has unsupported structure; no raw data printed.')
+          PY
