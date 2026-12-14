@@ -90,5 +90,5 @@ def test_m100_writes_are_limited_to_reporter_tested_modes():
     for mode in (c.SoundMode.SPORT, c.SoundMode.CUSTOM, c.SoundMode.STYLE):
         assert p.sound_mode_value_for_model(model, mode) is None
     assert not p.can_turn_on(model, list(c.Feature))
-    for model in ("Skywave F40", "Poseidon M20 Pro", "Apollo S40 Pro", "Aura A40", "Aura A60 Pro"):
+    for model in ("Poseidon M20 Pro", "Apollo S40 Pro", "Aura A40", "Aura A60 Pro", "Unknown soundbar"):
         assert not p.writable_features_for_model(model, list(c.Feature))
