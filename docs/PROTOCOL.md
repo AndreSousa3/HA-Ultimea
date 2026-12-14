@@ -295,6 +295,19 @@ The [V36 tester report](https://github.com/Chreece/HA-Ultimea/issues/45#issuecom
 
 The [V17 diagnostic](https://github.com/Chreece/HA-Ultimea/issues/46#issuecomment-7708613427) establishes common 8D11/8D22 transport, protocol v1, nine readable features, raw volume 4, optical (raw 1), unmuted and power off, with no verified writes. The physical remote reportedly produces no incoming GATT notifications while the proxy connection is open (reported RSSI around -83 to -86 dBm). The dedicated profile leaves all writes disabled, adds visible raw-volume/input/sound-mode status sensors, and refreshes only probed core INFO states (power, mute, volume, source, mode) at the configured heartbeat interval on a persistent existing common-v1 connection. It skips busy/disconnected/on-demand sessions, does not run before HA startup or wake a device, and does not change polling for other models. The diagnostics expose poll attempts and the last success/error. This fallback requires real-device testing; the notification absence may also be affected by link quality.
 
+## Skywave F40 (issue #47)
+
+The [reporter's Android HCI capture](https://github.com/Chreece/HA-Ultimea/issues/47#issuecomment-7710352252) and initial diagnostic establish V125, common 8D11/8D22 transport, protocol v1 and 26 capability bytes. Offline extraction retained 93 numeric protocol frames; 42 valid but non-allowlisted frames were omitted. The public sanitized fixture `tests/fixtures/skywave_f40_v125_capture.json` contains no device addresses, serials, names or authentication pairs.
+
+| Control | SET | INFO | Evidence |
+| --- | --- | --- | --- |
+| Volume | `02:03` | `01:07` | Absolute writes 39–49, matching echoes; initial read 50 |
+| Mute | `02:0A` | `01:0E` | Both 00 and 01 written and echoed |
+| Sound mode | `02:04` | `01:08` | 02, 03, 04, 05, 06 written and echoed; Movie 01 read only |
+| X-Upmix candidate | `02:16` | `01:18` | Initial GET 01, SET 00 and 01 both echoed; capability index 24 set |
+
+The F40 uses the existing common decoder for read-only status. The five mode IDs match the common Music/Voice/Sport/Night/Game enum; the labels and X-Upmix semantics still need app/HA confirmation because the capture was not action-labeled. The distinct write and read mode maps retain the Movie state without offering an unobserved Movie SET. X-Upmix uses the captured exact echo and fresh INFO verification if the echo is missed, without changing the D80 policy. The 02:17 and 02:18 pushes have not been identified and do not enable new controls. Night selection also produced volume/brightness/prompt pushes; these are not evidence of standalone settings setters. Power and input writes, Movie selection, EQ/Style and tone/surround/settings writes remain disabled. The default control-volume ceiling is 49, the highest captured explicit write, not a verified device maximum.
+
 ## Runtime synchronization
 
 The first full identity/capability/state refresh runs after Home Assistant startup; reloads refresh immediately when HA is running. Home Assistant's shared Bluetooth manager selects a local adapter or connectable proxy. The integration does not control global Bluetooth scanning. Each new BLE session authenticates before dependent requests. An idle timer releases on-demand connections only after active requests finish; cached scalar modes cannot verify an unacknowledged write. Editable D80 EQ/Style curves remain session-bound, and background curve reads require fresh current-mode confirmation rather than activating a remembered profile. Unknown capability flags and unsupported model commands do not enable writes.

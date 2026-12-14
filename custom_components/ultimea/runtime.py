@@ -406,6 +406,14 @@ class UltimeaDevice(BaseUltimeaDevice):
         super()._resolve_pending(frame)
 
     def _handle_control_frame(self, frame: UltimeaFrame) -> bool:
+        if (
+            frame.command == CMD_XUPMIX and len(frame.data) == 1
+            and frame.data[0] in (0, 1)
+            and profile_for_model(self.identity.model).xupmix_ack_echo
+            and can_write_feature(self.identity.model, Feature.XUPMIX, self.capabilities.features)
+        ):
+            self.state.xupmix_enabled = bool(frame.data[0])
+            return True
         if frame.command == CMD_POWER and frame.data == b"\x00":
             self._clear_profile_curve()
             self.state.raw_sound_mode = None
@@ -597,9 +605,25 @@ class UltimeaDevice(BaseUltimeaDevice):
             self._async_notify_listeners()
 
     async def async_set_xupmix(self, enabled: bool) -> None:
-        """Set D80 X-Upmix with 02:16 and verify through authoritative GET 01:18."""
+        """Set X-Upmix using the model's captured acknowledgement policy."""
         if not can_write_feature(self.identity.model, Feature.XUPMIX, self.capabilities.features):
             raise UltimeaCommandError("X-Upmix is not hardware-verified on this device")
+
+        if profile_for_model(self.identity.model).xupmix_ack_echo:
+            # F40 sends an exact echo. If it is missed, only a new matching
+            # INFO reply may confirm success, never a cached toggle value.
+            data = bytes([1 if enabled else 0])
+
+            async def refresh_xupmix() -> None:
+                reply = await self.async_query(GROUP_INFO, INFO_XUPMIX, timeout=1.5)
+                if reply != data:
+                    raise UltimeaCommandError("X-Upmix readback did not confirm the requested state")
+
+            await self._async_write_verified(
+                CMD_XUPMIX, data, feature=Feature.XUPMIX,
+                refresh=refresh_xupmix, is_expected=lambda: self.state.xupmix_enabled is enabled,
+            )
+            return
 
         with self._connection_activity():
             await self.async_query(GROUP_INFO, INFO_XUPMIX, timeout=1.5)

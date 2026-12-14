@@ -74,6 +74,7 @@ POSEIDON_D80_MODEL = "Poseidon D80"
 POSEIDON_M100_MODEL = "Poseidon M100"
 POSEIDON_M20_PRO_MODEL = "Poseidon M20 Pro"
 APOLLO_S40_PRO_MODEL = "Apollo S40 Pro"
+SKYWAVE_F40_MODEL = "Skywave F40"
 POSEIDON_D70_MODEL = "Poseidon D70"
 POSEIDON_M60_MODEL = "Poseidon M60"
 AURA_A40_MODEL = "Aura A40"
@@ -283,12 +284,14 @@ class UltimeaModelProfile:
     source_info_values: Mapping[int, Source] = field(default_factory=dict)
     source_names: Mapping[Source, str] = field(default_factory=dict)
     sound_mode_values: Mapping[SoundMode, int] = field(default_factory=dict)
+    sound_mode_read_values: Mapping[int, SoundMode] = field(default_factory=dict)
     # Full frequency-table acknowledgements for ordinary mode selections.
     mode_table_ack_values: frozenset[int] = frozenset()
     sound_mode_ack_timeout: float = 2.0
     default_volume_max: int = DEFAULT_VOLUME_MAX
     observed_state_sensors: bool = False
     poll_observed_state: bool = False
+    xupmix_ack_echo: bool = False
     power_on_supported: bool = True
     # Preserve D80's legacy disconnect fallback. D70's captured ACK is
     # authoritative and must not be replaced by a guessed OFF state.
@@ -348,6 +351,8 @@ class UltimeaModelProfile:
 
     def decode_sound_mode(self, value: int) -> SoundMode | None:
         """Decode a sound-mode value without assuming D80 custom IDs."""
+        if self.sound_mode_read_values:
+            return self.sound_mode_read_values.get(value)
         values = self.sound_mode_values or SOUND_MODE_TO_VALUE
         return next((mode for mode, wire_value in values.items() if wire_value == value), None)
 
@@ -481,6 +486,31 @@ M20_PRO_PROFILE = UltimeaModelProfile(
     power_on_supported=False,
 )
 
+# Issue #47: V125 Android HCI capture plus common-v1 diagnostic. Every
+# recorded 02:03, 02:0A, 02:04 and 02:16 write has a matching BB echo.
+# The shared mode enum and X-Upmix flag/GET/SET mapping are capture-backed,
+# but the unlabeled app actions still need contributor confirmation in HA.
+F40_VERIFIED_FEATURES = frozenset({
+    Feature.VOLUME, Feature.MUTE, Feature.SOUND_MODE, Feature.XUPMIX,
+})
+F40_PROFILE = UltimeaModelProfile(
+    key="skywave_f40",
+    verified=True,
+    verified_features=F40_VERIFIED_FEATURES,
+    wire_features={f: spec for f, spec in D80_WIRE_FEATURES.items() if f in F40_VERIFIED_FEATURES},
+    sound_mode_values={
+        mode: SOUND_MODE_TO_VALUE[mode]
+        for mode in (SoundMode.MUSIC, SoundMode.VOICE, SoundMode.SPORT, SoundMode.NIGHT, SoundMode.GAME)
+    },
+    # Movie 01 was observed as a GET, not a SET. Preserve its status
+    # without exposing a setter that has not been captured.
+    sound_mode_read_values={value: mode for mode, value in SOUND_MODE_TO_VALUE.items() if 1 <= value <= 6},
+    default_volume_max=49,  # Highest explicitly written level; actual maximum unknown.
+    xupmix_ack_echo=True,
+    power_on_supported=False,
+    power_off_disconnect_fallback=False,
+)
+
 GENERIC_COMMON_PROFILE = UltimeaModelProfile(key="generic_common", verified=False)
 
 
@@ -498,6 +528,8 @@ def profile_for_model(model: str | None) -> UltimeaModelProfile:
         return D70_PROFILE
     if normalized == POSEIDON_M60_MODEL.casefold():
         return M60_PROFILE
+    if normalized == SKYWAVE_F40_MODEL.casefold():
+        return F40_PROFILE
     if normalized == APOLLO_S40_PRO_MODEL.casefold():
         return APOLLO_S40_PRO_PROFILE
     if normalized == POSEIDON_M20_PRO_MODEL.casefold():
