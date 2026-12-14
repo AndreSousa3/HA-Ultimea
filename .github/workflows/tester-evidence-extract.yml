@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Fetch and filter published issue attachments
+      - name: Validate capture identity and filtered diagnostics
         shell: bash
         run: |
           set -euo pipefail
@@ -19,58 +19,76 @@ jobs:
           fetch() {
             curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --max-time 45 --max-filesize 33554432 --output "$2" "$1"
           }
-          if fetch 'https://github.com/user-attachments/files/36343314/btsnoop_hci_20261214_182759.log' "$tmp/f40.log"; then
-            echo "F40 capture downloaded; format and numeric frames only:"
-            python3 scripts/extract-ultimea-snoop.py "$tmp/f40.log" || echo 'Unsupported or incomplete capture; no raw data printed.'
-          else
-            echo 'F40 capture could not be downloaded.'
-          fi
-          fetch 'https://github.com/user-attachments/files/36092950/config_entry-ultimea-01M8SM7QQKR8FFNBY6VNEQ9EG5.json' "$tmp/f40.json" || true
+          fetch 'https://github.com/user-attachments/files/36343314/btsnoop_hci_20261214_182759.log' "$tmp/f40.log" || true
           fetch 'https://github.com/user-attachments/files/36339359/config_entry-ultimea-01M8KCG1QKXFRVY90W87F41P2V.json' "$tmp/s40.json" || true
-          fetch 'https://github.com/user-attachments/files/36052061/config_entry-ultimea-01M9BCFEQE3XM2GJRQKTGTPNBK.json' "$tmp/m20.json" || true
           python3 - "$tmp" <<'PY'
-          import json, pathlib, re, sys
+          import collections, importlib.util, json, pathlib, re, sys
           root = pathlib.Path(sys.argv[1])
-          for name, expected in [('f40','Skywave F40'),('s40','Apollo S40 Pro'),('m20','Poseidon M20 Pro')]:
-              path = root / (name + '.json')
-              if not path.exists():
-                  continue
+          log = root / 'f40.log'
+          if log.exists():
+              spec = importlib.util.spec_from_file_location('extractor', 'scripts/extract-ultimea-snoop.py')
+              mod = importlib.util.module_from_spec(spec)
+              spec.loader.exec_module(mod)
+              omitted = collections.Counter()
+              identity = []
+              with log.open('rb') as stream:
+                  for _, direction, _, att in mod.att_pdus(stream):
+                      if len(att) < 3 or direction == 0 and att[0] not in mod.ATT_WRITES or direction == 1 and att[0] not in mod.ATT_NOTIFICATIONS:
+                          continue
+                      for frame in mod.frames(att[3:], 0xaa if direction == 0 else 0xbb):
+                          group, cmd = frame[3:5]
+                          data = frame[5:-1]
+                          if direction == 1 and (group,cmd) == (1,2):
+                              identity.append(data.split(b'\x00',1)[0].strip().lower() == b'skywave f40')
+                          if not mod.numeric_payload(frame):
+                              omitted[(direction,group,cmd,len(data))] += 1
+              print('F40 capture model match (no raw identity): ' + str(any(identity)))
+              print('F40 omitted frame types/counts (no payload): ' + json.dumps([[*k,v] for k,v in sorted(omitted.items())]))
+          path = root / 's40.json'
+          if path.exists():
               try:
-                  doc = json.loads(path.read_text())
-                  data = doc.get('data', doc)
-                  runtime = data.get('runtime', {})
-                  identity = runtime.get('identity', {})
-                  config = data.get('config_entry', {})
-                  model = identity.get('model', config.get('model'))
-                  firmware = identity.get('firmware', config.get('firmware'))
-                  state = runtime.get('state', {})
-                  result = {'model_matches_expected': model == expected}
-                  if isinstance(firmware, str) and re.fullmatch(r'V[0-9]{1,5}', firmware):
-                      result['firmware'] = firmware
-                  version = identity.get('protocol_version', config.get('protocol_version'))
-                  if isinstance(version, int) and 0 <= version <= 255:
-                      result['protocol_version'] = version
-                  transport = runtime.get('transport', config.get('transport'))
-                  if transport in ('common_8d11_8d22','custom_8d55_8d66'):
-                      result['transport'] = transport
-                  flags = runtime.get('raw_ability_flags', config.get('ability_flags', []))
-                  if isinstance(flags, list) and len(flags) <= 64 and all(isinstance(x,int) and 0 <= x <= 255 for x in flags):
-                      result['ability_flags'] = flags
-                  known_features = {'power','mute','volume','source','sound_mode','brightness','screen_timeout','prompt_sound','auto_standby','xupmix','equalizer','style'}
-                  features = runtime.get('features', config.get('capabilities', []))
-                  if isinstance(features,list):
-                      result['read_features'] = [x for x in features if isinstance(x,str) and x in known_features]
-                  safe = {}
-                  for key in ('power','muted','raw_volume','raw_source','raw_sound_mode','screen_on','standby_minutes'):
-                      v = state.get(key)
-                      if v is None or isinstance(v,(bool,int)) and 0 <= v <= 65535:
-                          safe[key] = v
-                  for key, allowed in {'source':{'earc','hdmi','optical','aux','bluetooth','usb'},'sound_mode':{'movie','music','voice','sport','night','game','custom','style'}}.items():
-                      v=state.get(key)
-                      if isinstance(v,str) and v in allowed:
-                          safe[key]=v
-                  result['state'] = safe
-                  print(name + ' filtered diagnostic: ' + json.dumps(result))
-              except (ValueError,TypeError,AttributeError,KeyError):
-                  print(name + ' diagnostic has unsupported structure; no raw data printed.')
+                  doc = json.loads(path.read_bytes())
+                  if isinstance(doc,str):
+                      doc=json.loads(doc)
+                  def walk(node):
+                      if isinstance(node,dict):
+                          yield node
+                          for v in node.values():
+                              yield from walk(v)
+                      elif isinstance(node,list):
+                          for v in node:
+                              yield from walk(v)
+                  nodes=list(walk(doc))
+                  matches=[d for d in nodes if d.get('model') == 'Apollo S40 Pro']
+                  print('S40 filtered diagnostic exact model match: ' + str(bool(matches)))
+                  for d in matches[:5]:
+                      result={}
+                      for k in ('firmware','protocol_version','transport','profile'):
+                          v=d.get(k)
+                          if k=='firmware' and isinstance(v,str) and re.fullmatch(r'V[0-9]{1,5}',v):
+                              result[k]=v
+                          elif k=='protocol_version' and isinstance(v,int) and 0 <= v <= 255:
+                              result[k]=v
+                          elif k=='transport' and v in ('common_8d11_8d22','custom_8d55_8d66'):
+                              result[k]=v
+                          elif k=='profile' and v in ('generic_common','apollo_s40_pro','apk_common'):
+                              result[k]=v
+                      if result:
+                          print('S40 identity fields: ' + json.dumps(result))
+                  for d in nodes:
+                      if 'raw_volume' not in d or 'raw_source' not in d:
+                          continue
+                      result={}
+                      for key in ('power','muted','raw_volume','raw_source','raw_sound_mode'):
+                          v=d.get(key)
+                          if v is None or isinstance(v,(bool,int)) and 0 <= v <= 255:
+                              result[key]=v
+                      for key,allowed in {'source':{'earc','hdmi','optical','aux','bluetooth','usb'},'sound_mode':{'movie','music','voice','sport','night','game','custom','style'}}.items():
+                          v=d.get(key)
+                          if isinstance(v,str) and v in allowed:
+                              result[key]=v
+                      print('S40 filtered state: ' + json.dumps(result))
+                      break
+              except (ValueError,TypeError,AttributeError,RecursionError):
+                  print('S40 attachment cannot be parsed as JSON. No raw data printed.')
           PY
