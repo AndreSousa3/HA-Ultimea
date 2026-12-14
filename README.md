@@ -75,12 +75,12 @@ Download the source archive of the desired [release](https://github.com/Chreece/
 | Poseidon D50 | Power, volume, mute, inputs, 8 mode selections | 🧪 Beta · [needs testing](https://github.com/Chreece/HA-Ultimea/issues/43) |
 | Poseidon M60 | Power off, volume, mute, inputs, sound modes | 🧪 Beta · capture-backed; needs testing |
 | Aura A60 Pro | Read-only status | 🧪 Beta · [needs testing](https://github.com/Chreece/HA-Ultimea/issues/40) |
-| Apollo S40 Pro | Read-only status | 🧪 [Remote updates confirmed](https://github.com/Chreece/HA-Ultimea/issues/45); new sensors need testing |
-| Poseidon M20 Pro | Read-only status | 🧪 [Readback works](https://github.com/Chreece/HA-Ultimea/issues/46); refresh fallback needs testing |
-| Skywave F40 | Volume, mute, 5 mode selections, X-Upmix | 🧪 [Capture-backed; needs testing](https://github.com/Chreece/HA-Ultimea/issues/47) |
+| Apollo S40 Pro | Read-only status | 🧪 Beta · [Remote updates confirmed](https://github.com/Chreece/HA-Ultimea/issues/45); new sensors need testing |
+| Poseidon M20 Pro | Read-only status | 🧪 Beta · [Readback works](https://github.com/Chreece/HA-Ultimea/issues/46); refresh fallback needs testing |
+| Skywave F40 | Volume, mute, 5 mode selections, X-Upmix | 🧪 Beta · [Capture-backed; needs testing](https://github.com/Chreece/HA-Ultimea/issues/47) |
 | Other compatible models | Read-only discovery/status where available | 🔎 [Needs more evidence](https://github.com/Chreece/HA-Ultimea/issues) |
 
-**Good to know:** Power-on is not available over Bluetooth on D70/M60. D50 Custom EQ and Style can be selected but not edited; its conservative default volume ceiling is 15 until the real maximum is confirmed. M100's latest connection fixes passed the contributor's initial hardware retest; BLE wake from deep standby is unavailable in the reported setup. New Apollo, M20 and F40 improvements are in development until the next beta is published. F40 uses a provisional volume ceiling of 49 and leaves power/input writes disabled.
+**Good to know:** Power-on is not available over Bluetooth on D70/M60. D50 Custom EQ and Style can be selected but not edited; its conservative default volume ceiling is 15 until the real maximum is confirmed. M100's latest connection fixes passed the contributor's initial hardware retest; BLE wake from deep standby is unavailable in the reported setup. Apollo, M20 Pro and F40 improvements are available in beta 2026.12.14b2. F40 uses a provisional volume ceiling of 49 and leaves power/input writes disabled.
 
 Don't see your model? Try adding it and [tell us what you find](#help-and-feedback). New controls are added when there is reliable evidence for that particular model.
 
