@@ -151,16 +151,17 @@ class UltimeaDevice(BaseUltimeaDevice):
             self._reset_safe_code_session()
 
     def _disconnected(self, client: Any) -> None:
-        if self._client is not None and client is not self._client:
+        if client is not self._client:
             return
-        self._reset_safe_code_session()
+        self._reset_safe_code_session(preserve_mode=True)
         self._notify_uuid = None
         self._write_uuid = None
         super()._disconnected(client)
 
-    async def async_disconnect(self) -> None:
-        self._reset_safe_code_session()
-        await super().async_disconnect()
+    async def _async_disconnect_locked(self) -> None:
+        # Keep cleanup (including UUID reset) inside the same lock as connect.
+        self._reset_safe_code_session(preserve_mode=True)
+        await super()._async_disconnect_locked()
         self._notify_uuid = None
         self._write_uuid = None
 
@@ -168,11 +169,15 @@ class UltimeaDevice(BaseUltimeaDevice):
         self._runtime_ready = False
         await super().async_stop()
 
-    def _reset_safe_code_session(self) -> None:
+    def _reset_safe_code_session(self, *, preserve_mode: bool = False) -> None:
         self._session_generation += 1
         self._clear_profile_curve()
-        self.state.raw_sound_mode = None
-        self.state.sound_mode = None
+        # Scalar mode state is last-observed, just like volume and mute.
+        # Profiles with editable EQ/Style retain their existing strict
+        # invalidation policy; no session-bound curve can survive disconnect.
+        if not preserve_mode or self.supports(Feature.EQUALIZER) or self.supports(Feature.STYLE):
+            self.state.raw_sound_mode = None
+            self.state.sound_mode = None
         self._safe_code_authenticated = False
         self._safe_code_in_progress = False
         self._safe_code_protocol_checked = False
@@ -231,16 +236,19 @@ class UltimeaDevice(BaseUltimeaDevice):
     ):
         bootstrap_query = group == GROUP_INFO and command in (INFO_PROTOCOL, INFO_MODEL)
         safe_code_command = group == GROUP_CAPABILITIES and command == SAFE_CODE_COMMAND
-        await self.async_ensure_connected()
-        if not bootstrap_query and not safe_code_command:
-            await self._async_safe_code_handshake()
-        frame = await super()._async_request(
-            group, command, data, expected_data=expected_data,
-            timeout=timeout,
-        )
-        if group == GROUP_INFO and command == INFO_PROTOCOL:
-            self._safe_code_protocol_checked = True
-        return frame
+        # The idle timeout covers the whole authenticated transaction, not
+        # the gaps between safe-code and the actual INFO/CONTROL request.
+        with self._connection_activity():
+            await self.async_ensure_connected()
+            if not bootstrap_query and not safe_code_command:
+                await self._async_safe_code_handshake()
+            frame = await super()._async_request(
+                group, command, data, expected_data=expected_data,
+                timeout=timeout,
+            )
+            if group == GROUP_INFO and command == INFO_PROTOCOL:
+                self._safe_code_protocol_checked = True
+            return frame
 
     def _clear_profile_curve(self) -> None:
         """Discard values that must not be reused across modes or BLE sessions."""
@@ -498,25 +506,26 @@ class UltimeaDevice(BaseUltimeaDevice):
         if not can_write_feature(self.identity.model, Feature.XUPMIX, self.capabilities.features):
             raise UltimeaCommandError("X-Upmix is not hardware-verified on this device")
 
-        await self.async_query(GROUP_INFO, INFO_XUPMIX, timeout=1.5)
-        client = await self.async_ensure_connected()
-        if self._write_uuid is None:
-            raise UltimeaCommandError("No active ULTIMEA write characteristic")
-        data = bytes([1 if enabled else 0])
-        packet = build_command(GROUP_CONTROL, CMD_XUPMIX, data)
+        with self._connection_activity():
+            await self.async_query(GROUP_INFO, INFO_XUPMIX, timeout=1.5)
+            client = await self.async_ensure_connected()
+            if self._write_uuid is None:
+                raise UltimeaCommandError("No active ULTIMEA write characteristic")
+            data = bytes([1 if enabled else 0])
+            packet = build_command(GROUP_CONTROL, CMD_XUPMIX, data)
 
-        # Hardware validation shows 02:16 changes state without a dependable
-        # same-command ACK. Verify the actual state through 01:18 instead.
-        async with self._command_lock:
-            try:
-                await client.write_gatt_char(self._write_uuid, packet, response=False)
-            except Exception as err:
-                raise UltimeaCommandError(str(err)) from err
+            # Hardware validation shows 02:16 changes state without a dependable
+            # same-command ACK. Verify the actual state through 01:18 instead.
+            async with self._command_lock:
+                try:
+                    await client.write_gatt_char(self._write_uuid, packet, response=False)
+                except Exception as err:
+                    raise UltimeaCommandError(str(err)) from err
 
-        for _ in range(3):
-            await asyncio.sleep(0.25)
-            await self._async_try_query(INFO_XUPMIX, timeout=1.2)
-            if self.state.xupmix_enabled is enabled:
-                self._schedule_disconnect()
-                return
-        raise UltimeaCommandError("X-Upmix command was sent but 01:18 did not confirm the requested state")
+            for _ in range(3):
+                await asyncio.sleep(0.25)
+                await self._async_try_query(INFO_XUPMIX, timeout=1.2)
+                if self.state.xupmix_enabled is enabled:
+                    self._schedule_disconnect()
+                    return
+            raise UltimeaCommandError("X-Upmix command was sent but 01:18 did not confirm the requested state")

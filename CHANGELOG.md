@@ -4,6 +4,21 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.14b1
+
+### Fixed
+
+- Retain the last observed sound mode and raw mode across Bluetooth disconnects on profiles without editable EQ/Style curves, including the Poseidon M100. Refresh from device readbacks; explicit power-off and unknown modes still invalidate the mode. Session-bound EQ/Style curves retain their strict invalidation rules.
+- Prevent the idle disconnect timer from interrupting active Bluetooth commands, including authentication. Serialize connection teardown and reconnection, acquire the live client after waiting for the command lock, and ignore retired-client disconnect callbacks.
+- Require a fresh matching sound-mode INFO response when verifying a missed SET acknowledgement, rather than accepting a cached state.
+- Added five regression tests for M100 state retention, missed acknowledgements, overlapping idle teardown and requests, and reconnection. Updated the isolated D70 ACK test harness to exercise the new lifecycle without weakening assertions.
+
+### Beta testing
+
+- Thanks to @ReplicaObscura for confirming all five M100 sound modes on 2026.12.13b1 through an ESPHome Bluetooth proxy and reporting the disappearing mode state and intermittent disconnect in issue #48.
+- Please retest with `keep_connected` disabled, confirm that the last mode remains visible after idle disconnect, and try normal mode changes before and after the idle deadline. The identified race is fixed in code, but the reported transient error still needs hardware confirmation.
+- No additional M100 write commands have been enabled pending the offered official-app capture. Last-known mode state cannot track remote changes while disconnected until another readback is received.
+
 ## 2026.12.13b1
 
 ### Added

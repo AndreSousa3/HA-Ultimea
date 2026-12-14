@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import copy
+from contextlib import contextmanager
 import importlib.util
 from enum import IntFlag
 import json
@@ -129,6 +130,7 @@ def _device_scope():
     connection_error = type("UltimeaConnectionError", (error,), {})
     return {
         "asyncio": asyncio,
+        "contextmanager": contextmanager,
         "Feature": const.Feature,
         "GROUP_CONTROL": const.GROUP_CONTROL,
         "CMD_POWER": const.CMD_POWER,
@@ -150,7 +152,8 @@ def _device_scope():
 def _poweroff_peer(*, write_error: Exception | None = None, send_ack: bool = True):
     """Execute the actual production ACK dispatcher with a simulated BLE peer."""
     source, name = _isolated_methods(
-        ("_async_request", "_async_write_verified", "async_set_power")
+        ("_async_request", "_async_write_verified", "async_set_power",
+         "_connection_activity", "_cancel_delayed_disconnect")
     )
     scope = _device_scope()
     exec(source, scope)
@@ -162,6 +165,8 @@ def _poweroff_peer(*, write_error: Exception | None = None, send_ack: bool = Tru
     obj._write_uuid = "test-write-uuid"
     obj._command_lock = asyncio.Lock()
     obj._pending = None
+    obj._active_requests = 0
+    obj._disconnect_task = None
     obj._schedule_disconnect = lambda: None
     obj._async_notify_listeners = lambda: None
     obj.connected = False  # Power-off path must not fake success on disconnect.
