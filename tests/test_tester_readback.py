@@ -116,7 +116,7 @@ def test_periodic_poll_does_not_touch_other_or_busy_sessions(code, reason):
 def test_m20_poll_uses_only_probed_features_and_stops_after_disconnect(code):
     async def run():
         dev, peer = prepare_poll_device(code)
-        dev.restore_capabilities(features=["volume", "source"])
+        dev.restore_capabilities(features=["volume", "source"], protocol_version=1)
         async def query(group, command, **kwargs):
             assert (group, command) == (1, 7)
             peer.is_connected = False
