@@ -513,3 +513,129 @@ def test_d50_nickname_identity_uses_ble_advertisement(code):
         assert dev.supports(code.const.Feature.SOUND_MODE)
         assert code.profiles.can_turn_on(identity.model, dev.capabilities.features)
     asyncio.run(run())
+
+
+
+def enable_idle_disconnect(dev, delay):
+    """Use real asyncio tasks in the existing no-HA in-memory BLE harness."""
+    dev.keep_connected = False
+    dev.disconnect_delay = delay
+    dev._async_create_runtime_task = lambda target, name, **kwargs: asyncio.create_task(
+        target, name=name
+    )
+
+
+def test_m100_mode_survives_idle_disconnect_and_refreshes_on_new_session(code, monkeypatch):
+    async def run():
+        dev, peer = device_with_peer(code, model="Poseidon M100", mode=2)
+        enable_idle_disconnect(dev, 0)
+        await dev.async_set_sound_mode(code.const.SoundMode.MUSIC)
+        await asyncio.wait_for(dev._disconnect_task, 1)
+        assert not dev.connected
+        assert dev.state.raw_sound_mode == 2
+        assert dev.state.sound_mode is code.const.SoundMode.MUSIC
+        assert not dev._safe_code_authenticated
+        assert dev.state.eq_profile_id is None
+        player = code.media_player.UltimeaMediaPlayer(dev, 100)
+        assert player.sound_mode == "Music"
+        fresh = Peer(code, dev, mode=1)
+        monkeypatch.setattr(code.device, "establish_connection", AsyncMock(return_value=fresh))
+        await dev.async_query(1, 8)
+        assert dev.state.sound_mode is code.const.SoundMode.MOVIE
+        assert dev.state.raw_sound_mode == 1
+        await asyncio.wait_for(dev._disconnect_task, 1)
+        assert player.sound_mode == "Movie"
+    asyncio.run(run())
+
+
+def test_idle_timer_cannot_interrupt_a_pending_m100_request(code):
+    async def run():
+        dev, peer = device_with_peer(code, model="Poseidon M100", mode=1)
+        enable_idle_disconnect(dev, 0.01)
+        await dev.async_set_sound_mode(code.const.SoundMode.MOVIE)
+        old_timer = dev._disconnect_task
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        original_write = peer.write_gatt_char
+
+        async def slow_write(uuid, packet, response=False):
+            if packet[3:5] == b"\x02\x04":
+                entered.set()
+                await release.wait()
+            await original_write(uuid, packet, response=response)
+
+        peer.write_gatt_char = slow_write
+        request = asyncio.create_task(dev.async_set_sound_mode(code.const.SoundMode.MUSIC))
+        await asyncio.wait_for(entered.wait(), 1)
+        await asyncio.sleep(0.03)
+        assert old_timer.done()
+        assert dev.connected
+        assert dev._disconnect_task is None
+        release.set()
+        await asyncio.wait_for(request, 1)
+        assert dev.state.sound_mode is code.const.SoundMode.MUSIC
+        await asyncio.wait_for(dev._disconnect_task, 1)
+        assert not dev.connected
+    asyncio.run(run())
+
+
+def test_new_m100_request_waits_for_teardown_and_ignores_old_callback(code, monkeypatch):
+    async def run():
+        dev, old = device_with_peer(code, model="Poseidon M100", mode=1)
+        enable_idle_disconnect(dev, 0)
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_stop(uuid):
+            entered.set()
+            await release.wait()
+
+        old.stop_notify = slow_stop
+        await dev.async_set_sound_mode(code.const.SoundMode.MOVIE)
+        closing = dev._disconnect_task
+        await asyncio.wait_for(entered.wait(), 1)
+        fresh = Peer(code, dev, mode=1)
+        connect = AsyncMock(return_value=fresh)
+        monkeypatch.setattr(code.device, "establish_connection", connect)
+        dev.disconnect_delay = 60
+        request = asyncio.create_task(dev.async_set_sound_mode(code.const.SoundMode.MUSIC))
+        await asyncio.sleep(0)
+        assert not request.done()
+        assert connect.await_count == 0
+        release.set()
+        await asyncio.wait_for(closing, 1)
+        await asyncio.wait_for(request, 1)
+        assert dev._client is fresh
+        assert dev._write_uuid == code.const.WRITE_UUID
+        assert dev._safe_code_authenticated
+        dev._disconnected(old)
+        assert dev._client is fresh
+        assert dev._write_uuid == code.const.WRITE_UUID
+        assert dev._safe_code_authenticated
+        assert dev.state.sound_mode is code.const.SoundMode.MUSIC
+        assert fresh.trace[-1] == (2, 4, b"\x02")
+        await dev.async_disconnect()
+    asyncio.run(run())
+
+
+def test_cached_m100_mode_does_not_verify_a_missing_ack(code):
+    async def run():
+        dev, _ = device_with_peer(code, model="Poseidon M100", mode=2)
+        dev._apply_sound_mode(2)
+        dev._async_request = AsyncMock(side_effect=code.device.UltimeaCommandError("missing ACK"))
+        dev.async_query = AsyncMock(return_value=b"")
+        with pytest.raises(code.device.UltimeaCommandError, match="missing ACK"):
+            await dev.async_set_sound_mode(code.const.SoundMode.MUSIC)
+        dev.async_query.assert_awaited_once_with(1, 8)
+    asyncio.run(run())
+
+
+def test_m100_explicit_power_off_and_unknown_mode_still_invalidate_mode(code):
+    dev, peer = device_with_peer(code, model="Poseidon M100", mode=2)
+    peer.rx(1, 8, b"\x02")
+    peer.rx(1, 8, b"\x55")
+    assert dev.state.sound_mode is None
+    peer.rx(1, 8, b"\x02")
+    peer.rx(1, 13, b"\x00")
+    assert dev.state.sound_mode is None
+    assert dev.state.raw_sound_mode is None

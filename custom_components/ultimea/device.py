@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Coroutine, Iterable
-from contextlib import suppress
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Iterator
+from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 import logging
 from typing import Any
@@ -129,6 +129,7 @@ class UltimeaDevice:
         self._listeners: set[Callable[[], None]] = set()
         self._pending: tuple[int, int, bytes | None, asyncio.Future[UltimeaFrame]] | None = None
         self._disconnect_task: asyncio.Task[None] | None = None
+        self._active_requests = 0
         self._connect_refresh_task: asyncio.Task[None] | None = None
         self._heartbeat_task: asyncio.Task[None] | None = None
         self._heartbeat_wakeup = asyncio.Event()
@@ -304,9 +305,7 @@ class UltimeaDevice:
     async def async_stop(self) -> None:
         """Stop and release the BLE connection."""
         self._stopping = True
-        if self._disconnect_task:
-            self._disconnect_task.cancel()
-            self._disconnect_task = None
+        self._cancel_delayed_disconnect()
         if self._connect_refresh_task:
             self._connect_refresh_task.cancel()
             self._connect_refresh_task = None
@@ -317,14 +316,20 @@ class UltimeaDevice:
             self._heartbeat_task = None
         await self.async_disconnect()
 
-    def _disconnected(self, _client: BleakClient) -> None:
-        """Bleak disconnected callback."""
-        self._client = None
+    def _fail_pending_on_disconnect(self) -> None:
         if self._pending is not None:
             future = self._pending[3]
             if not future.done():
                 future.set_exception(UltimeaConnectionError("ULTIMEA device disconnected"))
             self._pending = None
+
+    def _disconnected(self, client: BleakClient) -> None:
+        """Bleak disconnected callback; ignore notifications from retired clients."""
+        if client is not self._client:
+            return
+        self._client = None
+        self._cancel_delayed_disconnect()
+        self._fail_pending_on_disconnect()
         if self.keep_connected and not self._stopping:
             self._available = False
             self._heartbeat_wakeup.set()
@@ -451,9 +456,9 @@ class UltimeaDevice:
 
     async def async_ensure_connected(self) -> BleakClient:
         """Ensure a connection using HA's best local/proxy path."""
-        if self._client and self._client.is_connected:
-            return self._client
-
+        # A new operation invalidates the previous idle deadline. Always take
+        # the lock: an old client's teardown may still be awaiting the proxy.
+        self._cancel_delayed_disconnect()
         async with self._connection_lock:
             if self._client and self._client.is_connected:
                 return self._client
@@ -492,9 +497,16 @@ class UltimeaDevice:
             return client
 
     async def async_disconnect(self) -> None:
-        """Disconnect only this soundbar."""
+        """Disconnect only this soundbar, serialized against a new connection."""
+        self._cancel_delayed_disconnect()
+        async with self._connection_lock:
+            await self._async_disconnect_locked()
+
+    async def _async_disconnect_locked(self) -> None:
+        """Tear down the current client while holding the connection lock."""
         client = self._client
         self._client = None
+        self._fail_pending_on_disconnect()
         if not client:
             return
         with suppress(Exception):
@@ -505,24 +517,50 @@ class UltimeaDevice:
                 await client.disconnect()
         self._async_notify_listeners()
 
+    def _cancel_delayed_disconnect(self) -> None:
+        """Cancel an idle timer, never a teardown that has already started."""
+        task = self._disconnect_task
+        self._disconnect_task = None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+
+    @contextmanager
+    def _connection_activity(self) -> Iterator[None]:
+        """Keep the BLE session alive for an entire request, including auth."""
+        self._active_requests += 1
+        self._cancel_delayed_disconnect()
+        try:
+            yield
+        finally:
+            self._active_requests -= 1
+            if not self._active_requests:
+                self._schedule_disconnect()
+
     def _schedule_disconnect(self) -> None:
-        if self.keep_connected or self._stopping:
+        if self.keep_connected or self._stopping or self._active_requests or not self.connected:
             return
-        if self._disconnect_task:
-            self._disconnect_task.cancel()
+        self._cancel_delayed_disconnect()
         self._disconnect_task = self._async_create_runtime_task(
             self._async_delayed_disconnect(),
             "ULTIMEA delayed disconnect",
         )
 
     async def _async_delayed_disconnect(self) -> None:
+        task = asyncio.current_task()
         try:
             await asyncio.sleep(self.disconnect_delay)
-            await self.async_disconnect()
+            async with self._connection_lock:
+                if self._disconnect_task is not task or self._active_requests:
+                    return
+                # From here, a new operation must await teardown rather than
+                # cancel it midway and leave the proxy in an inconsistent state.
+                self._disconnect_task = None
+                await self._async_disconnect_locked()
         except asyncio.CancelledError:
             return
         finally:
-            self._disconnect_task = None
+            if self._disconnect_task is task:
+                self._disconnect_task = None
 
     def _notification(self, _sender: Any, payload: bytearray) -> None:
         """Handle one BLE notification from either app control transport."""
@@ -672,32 +710,33 @@ class UltimeaDevice:
         expected_data: bytes | None,
         timeout: float = 2.0,
     ) -> UltimeaFrame:
-        client = await self.async_ensure_connected()
-        if self._write_uuid is None:
-            raise UltimeaConnectionError("No active ULTIMEA write characteristic")
         packet = build_command(group, command, data)
+        with self._connection_activity():
+            async with self._command_lock:
+                # A queued request must get the current client, not one
+                # captured before waiting for the preceding command.
+                client = await self.async_ensure_connected()
+                if self._write_uuid is None:
+                    raise UltimeaConnectionError("No active ULTIMEA write characteristic")
+                loop = asyncio.get_running_loop()
+                future: asyncio.Future[UltimeaFrame] = loop.create_future()
+                self._pending = (group, command, expected_data, future)
+                try:
+                    await client.write_gatt_char(self._write_uuid, packet, response=False)
+                    frame = await asyncio.wait_for(future, timeout=timeout)
+                except TimeoutError as err:
+                    raise UltimeaCommandError(
+                        f"Timed out waiting for group 0x{group:02X} command 0x{command:02X}"
+                    ) from err
+                except Exception as err:
+                    if isinstance(err, UltimeaError):
+                        raise
+                    raise UltimeaCommandError(str(err)) from err
+                finally:
+                    if self._pending and self._pending[3] is future:
+                        self._pending = None
 
-        async with self._command_lock:
-            loop = asyncio.get_running_loop()
-            future: asyncio.Future[UltimeaFrame] = loop.create_future()
-            self._pending = (group, command, expected_data, future)
-            try:
-                await client.write_gatt_char(self._write_uuid, packet, response=False)
-                frame = await asyncio.wait_for(future, timeout=timeout)
-            except TimeoutError as err:
-                raise UltimeaCommandError(
-                    f"Timed out waiting for group 0x{group:02X} command 0x{command:02X}"
-                ) from err
-            except Exception as err:
-                if isinstance(err, UltimeaError):
-                    raise
-                raise UltimeaCommandError(str(err)) from err
-            finally:
-                if self._pending and self._pending[3] is future:
-                    self._pending = None
-
-        self._schedule_disconnect()
-        return frame
+            return frame
 
     async def async_query(
         self, group: int, command: int, *, timeout: float = 3.0
@@ -1020,11 +1059,19 @@ class UltimeaDevice:
                 f"sound mode {mode.value!r} is not proven for this ULTIMEA model"
             )
         data = bytes([value])
+
+        async def refresh_mode() -> None:
+            # The last known mode may survive an idle disconnect. Only a
+            # matching fresh INFO reply can verify a missing SET ACK.
+            reply = await self.async_query(GROUP_INFO, INFO_SOUND_MODE)
+            if reply != data:
+                raise UltimeaCommandError("Sound-mode readback did not confirm the requested mode")
+
         await self._async_write_verified(
             CMD_SOUND_MODE,
             data,
             feature=Feature.SOUND_MODE,
-            refresh=lambda: self.async_query(GROUP_INFO, INFO_SOUND_MODE),
+            refresh=refresh_mode,
             is_expected=lambda: self.state.sound_mode is mode,
             timeout=profile_for_model(self.identity.model).sound_mode_ack_timeout,
         )
