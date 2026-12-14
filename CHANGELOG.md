@@ -4,6 +4,22 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.14b2
+
+### Added
+
+- Skywave F40 (issue #47): capture-backed volume, mute, five sound-mode selections (Music, Voice, Sport, Night and Game) and provisional X-Upmix control. All captured writes had matching device echoes. Movie remains readable but not selectable; power, input switching and other unverified writes remain disabled.
+- Poseidon M20 Pro (issue #46): dedicated read-only profile, volume/input/sound-mode sensors and targeted readback of core states on persistent common-v1 connections at the configured heartbeat interval (default 30 seconds). Polling skips busy, disconnected and on-demand sessions; diagnostics report attempts and outcomes.
+- Apollo S40 Pro (issue #45): dedicated read-only profile and visible status sensors, preserving the existing remote-driven updates confirmed by the owner.
+- Offline Bluetooth capture extractor and [contributor capture guide](docs/BLE_CAPTURE.md), with sanitized capture replay and runtime regression tests.
+
+### Beta testing
+
+- Thanks to @rpi4aosp14-create for the F40 capture, @riesemann for the M20 Pro diagnostics, @Diablec for confirming Apollo status updates, and @ReplicaObscura for confirming the M100 fixes from the previous beta.
+- F40: please verify volume, mute, mode labels and whether the X-Upmix switch matches the official app. The provisional default volume ceiling is 49, the highest captured explicit write, not a confirmed hardware maximum. Existing explicit volume-limit settings are retained. Movie, power and input setters still require evidence.
+- M20 Pro: keep the Bluetooth connection open and check that physical-remote changes appear within the configured refresh interval. This fallback needs hardware confirmation.
+- M100: the contributor confirmed mode retention and six successful commands around the idle deadline. Deep standby may make the soundbar disappear from Bluetooth until woken externally; BLE power-on remains disabled. Further command captures are welcome.
+
 ## 2026.12.14b1
 
 ### Fixed

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
+from datetime import datetime, timezone
 import logging
 import secrets
 from typing import Any
@@ -31,6 +33,7 @@ from .const import (
     INFO_XUPMIX,
     Feature,
     SoundMode,
+    TRANSPORT_COMMON,
 )
 from .device import UltimeaCommandError, UltimeaDevice as BaseUltimeaDevice, UltimeaError
 from .profiles import can_write_feature, decode_sound_mode_value, decode_source_value, profile_for_model
@@ -63,6 +66,10 @@ class UltimeaDevice(BaseUltimeaDevice):
         self._session_generation = 0
         self._profile_reply_expected: int | None = None
         self._runtime_ready = False
+        self._observed_poll_task: asyncio.Task[None] | None = None
+        self.observed_poll_attempts = 0
+        self.last_observed_poll_success: str | None = None
+        self.last_observed_poll_error: str | None = None
         self._safe_code_authenticated = False
         self._safe_code_in_progress = False
         self._safe_code_protocol_checked = False
@@ -96,6 +103,7 @@ class UltimeaDevice(BaseUltimeaDevice):
         if self._stopping:
             return
         self._runtime_ready = True
+        self._ensure_observed_poll_task()
         if self._heartbeat_task is None or self._heartbeat_task.done():
             self._heartbeat_task = self._async_create_runtime_task(
                 self._async_heartbeat_loop(),
@@ -120,6 +128,7 @@ class UltimeaDevice(BaseUltimeaDevice):
                 await self.async_detect_capabilities()
             await self.async_refresh_state()
             self._async_notify_listeners()
+        self._ensure_observed_poll_task()
 
     @callback
     def async_handle_advertisement(
@@ -144,6 +153,87 @@ class UltimeaDevice(BaseUltimeaDevice):
             return
         await super()._async_heartbeat_once()
 
+    def _observed_poll_enabled(self) -> bool:
+        """Use a model-specific fallback only on the confirmed wire family."""
+        return (
+            self.keep_connected
+            and profile_for_model(self.identity.model).poll_observed_state
+            and self.identity.protocol_version == 1
+            and self.transport == TRANSPORT_COMMON
+        )
+
+    def _ensure_observed_poll_task(self) -> None:
+        if not self._runtime_ready or self._stopping or not self._observed_poll_enabled():
+            return
+        if self._observed_poll_task is None or self._observed_poll_task.done():
+            self._observed_poll_task = self._async_create_runtime_task(
+                self._async_observed_poll_loop(),
+                "ULTIMEA observed-state readback",
+                eager_start=False,
+            )
+
+    async def _async_observed_poll_loop(self) -> None:
+        """Low-rate fallback for models that do not push physical-remote changes."""
+        while not self._stopping and self._runtime_ready and self._observed_poll_enabled():
+            await asyncio.sleep(self.heartbeat_interval)
+            await self._async_poll_observed_state_once()
+
+    async def _async_poll_observed_state_once(self) -> None:
+        """Refresh only capability-proven core states on an existing connection."""
+        def ready() -> bool:
+            return (
+                self._runtime_ready and not self._stopping
+                and self._observed_poll_enabled() and self.connected
+                and not self._active_requests
+            )
+
+        if not ready() or self._refresh_lock.locked() or self._sound_mode_lock.locked():
+            return
+        async with self._refresh_lock, self._sound_mode_lock:
+            if not ready():
+                return
+            client = self._client
+            generation = self._session_generation
+            fields = (
+                (Feature.POWER, INFO_POWER),
+                (Feature.MUTE, INFO_MUTE),
+                (Feature.VOLUME, INFO_VOLUME),
+                (Feature.SOURCE, INFO_SOURCE),
+                (Feature.SOUND_MODE, INFO_SOUND_MODE),
+            )
+            requested = [(feature, command) for feature, command in fields if self.supports(feature)]
+            if not requested:
+                return
+            self.observed_poll_attempts += 1
+            errors: list[str] = []
+            successful = 0
+            # A single readback batch is not allowed to start a new connection
+            # after an old peer disappears. Normal recovery handles reconnect.
+            with self._connection_activity():
+                for feature, command in requested:
+                    if (
+                        not self.connected or self._client is not client
+                        or generation != self._session_generation or self._stopping
+                    ):
+                        errors.append("connection_changed")
+                        break
+                    try:
+                        data = await self.async_query(GROUP_INFO, command, timeout=1.5)
+                        if len(data) != 1 or (
+                            feature in (Feature.POWER, Feature.MUTE) and data[0] not in (0, 1)
+                        ):
+                            errors.append(f"{feature.value}: invalid or empty reply")
+                        else:
+                            successful += 1
+                    except UltimeaError as err:
+                        errors.append(f"{feature.value}: {err}")
+                if successful:
+                    self.last_observed_poll_success = datetime.now(timezone.utc).isoformat()
+                self.last_observed_poll_error = "; ".join(errors) or None
+                if errors:
+                    _LOGGER.debug("ULTIMEA observed-state readback: %s", self.last_observed_poll_error)
+            self._async_notify_listeners()
+
     async def _async_activate_transport(self, transport: str) -> None:
         previous = self._transport
         await super()._async_activate_transport(transport)
@@ -167,6 +257,11 @@ class UltimeaDevice(BaseUltimeaDevice):
 
     async def async_stop(self) -> None:
         self._runtime_ready = False
+        if self._observed_poll_task is not None:
+            self._observed_poll_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._observed_poll_task
+            self._observed_poll_task = None
         await super().async_stop()
 
     def _reset_safe_code_session(self, *, preserve_mode: bool = False) -> None:
@@ -311,6 +406,14 @@ class UltimeaDevice(BaseUltimeaDevice):
         super()._resolve_pending(frame)
 
     def _handle_control_frame(self, frame: UltimeaFrame) -> bool:
+        if (
+            frame.command == CMD_XUPMIX and len(frame.data) == 1
+            and frame.data[0] in (0, 1)
+            and profile_for_model(self.identity.model).xupmix_ack_echo
+            and can_write_feature(self.identity.model, Feature.XUPMIX, self.capabilities.features)
+        ):
+            self.state.xupmix_enabled = bool(frame.data[0])
+            return True
         if frame.command == CMD_POWER and frame.data == b"\x00":
             self._clear_profile_curve()
             self.state.raw_sound_mode = None
@@ -502,9 +605,25 @@ class UltimeaDevice(BaseUltimeaDevice):
             self._async_notify_listeners()
 
     async def async_set_xupmix(self, enabled: bool) -> None:
-        """Set D80 X-Upmix with 02:16 and verify through authoritative GET 01:18."""
+        """Set X-Upmix using the model's captured acknowledgement policy."""
         if not can_write_feature(self.identity.model, Feature.XUPMIX, self.capabilities.features):
             raise UltimeaCommandError("X-Upmix is not hardware-verified on this device")
+
+        if profile_for_model(self.identity.model).xupmix_ack_echo:
+            # F40 sends an exact echo. If it is missed, only a new matching
+            # INFO reply may confirm success, never a cached toggle value.
+            data = bytes([1 if enabled else 0])
+
+            async def refresh_xupmix() -> None:
+                reply = await self.async_query(GROUP_INFO, INFO_XUPMIX, timeout=1.5)
+                if reply != data:
+                    raise UltimeaCommandError("X-Upmix readback did not confirm the requested state")
+
+            await self._async_write_verified(
+                CMD_XUPMIX, data, feature=Feature.XUPMIX,
+                refresh=refresh_xupmix, is_expected=lambda: self.state.xupmix_enabled is enabled,
+            )
+            return
 
         with self._connection_activity():
             await self.async_query(GROUP_INFO, INFO_XUPMIX, timeout=1.5)

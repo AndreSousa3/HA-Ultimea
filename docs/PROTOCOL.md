@@ -285,7 +285,28 @@ The [owner's report](https://github.com/Chreece/HA-Ultimea/issues/44#issuecommen
 
 The [original report](https://github.com/Chreece/HA-Ultimea/issues/48) establishes common 8D11/8D22 transport, protocol v1, exact model `Poseidon M100`, INFO `01:08` and CONTROL `02:04` sound-mode mapping. Movie `01`, Music `02` and Voice `03` have explicit official-app captures; Night `05` and Game `06` have live HA write/readback confirmation. The [beta test](https://github.com/Chreece/HA-Ultimea/issues/48#issuecomment-7682272251) confirms all five modes via an ESPHome Bluetooth proxy with keep_connected disabled. Sport `04` and other writes remain unverified and disabled. A three-second ACK timeout covers the reported 2.1–2.2 second echoes. The mode-linked `02:16` push does not establish an X-Upmix SET mapping.
 
-Beta 2026.12.14b1 retains scalar sound-mode state across disconnects for profiles without editable EQ/Style, fixes idle teardown/request races, and requires a fresh matching mode INFO reply after a missed SET ACK. The original reporter's transient disconnect has not yet been reproduced on hardware with the fix. Additional official-app captures are requested for Sport, power, mute, volume, source, tone, surround and X-Upmix.
+Beta 2026.12.14b1 retains scalar sound-mode state across disconnects for profiles without editable EQ/Style, fixes idle teardown/request races, and requires a fresh matching mode INFO reply after a missed SET ACK. The [14b1 hardware retest](https://github.com/Chreece/HA-Ultimea/issues/48#issuecomment-7707949063) confirmed that mode state survives idle disconnect and six writes around the 15-second deadline succeeded without disconnect or missed-ACK errors. The sample is small, so the intermittent error is not proven eliminated. The M100 also stopped advertising in overnight deep standby and only reappeared when the TV woke it over eARC. Retain the BLE power-on prohibition; no power SET has been proven. Additional official-app captures are requested for Sport, power, mute, volume, source, tone, surround and X-Upmix.
+
+## Apollo S40 Pro (issue #45)
+
+The [V36 tester report](https://github.com/Chreece/HA-Ultimea/issues/45#issuecomment-7707460938) confirms that the physical remote correctly updates the generic media player's volume, mute, source and sound mode attributes, including a reported state of volume 15, unmuted, Music, AUX. The dedicated read-only profile preserves the existing common decoder and adds raw volume, input and sound-mode status sensors for the already-probed features. No additional SET mapping, source enum or volume maximum has been inferred. The owner has offered to capture official-app commands.
+
+## Poseidon M20 Pro (issue #46)
+
+The [V17 diagnostic](https://github.com/Chreece/HA-Ultimea/issues/46#issuecomment-7708613427) establishes common 8D11/8D22 transport, protocol v1, nine readable features, raw volume 4, optical (raw 1), unmuted and power off, with no verified writes. The physical remote reportedly produces no incoming GATT notifications while the proxy connection is open (reported RSSI around -83 to -86 dBm). The dedicated profile leaves all writes disabled, adds visible raw-volume/input/sound-mode status sensors, and refreshes only probed core INFO states (power, mute, volume, source, mode) at the configured heartbeat interval on a persistent existing common-v1 connection. It skips busy/disconnected/on-demand sessions, does not run before HA startup or wake a device, and does not change polling for other models. The diagnostics expose poll attempts and the last success/error. This fallback requires real-device testing; the notification absence may also be affected by link quality.
+
+## Skywave F40 (issue #47)
+
+The [reporter's Android HCI capture](https://github.com/Chreece/HA-Ultimea/issues/47#issuecomment-7710352252) and initial diagnostic establish V125, common 8D11/8D22 transport, protocol v1 and 26 capability bytes. Offline extraction retained 93 numeric protocol frames; 42 valid but non-allowlisted frames were omitted. The public sanitized fixture `tests/fixtures/skywave_f40_v125_capture.json` contains no device addresses, serials, names or authentication pairs.
+
+| Control | SET | INFO | Evidence |
+| --- | --- | --- | --- |
+| Volume | `02:03` | `01:07` | Absolute writes 39–49, matching echoes; initial read 50 |
+| Mute | `02:0A` | `01:0E` | Both 00 and 01 written and echoed |
+| Sound mode | `02:04` | `01:08` | 02, 03, 04, 05, 06 written and echoed; Movie 01 read only |
+| X-Upmix candidate | `02:16` | `01:18` | Initial GET 01, SET 00 and 01 both echoed; capability index 24 set |
+
+The F40 uses the existing common decoder for read-only status. The five mode IDs match the common Music/Voice/Sport/Night/Game enum; the labels and X-Upmix semantics still need app/HA confirmation because the capture was not action-labeled. The distinct write and read mode maps retain the Movie state without offering an unobserved Movie SET. X-Upmix uses the captured exact echo and fresh INFO verification if the echo is missed, without changing the D80 policy. The 02:17 and 02:18 pushes have not been identified and do not enable new controls. Night selection also produced volume/brightness/prompt pushes; these are not evidence of standalone settings setters. Power and input writes, Movie selection, EQ/Style and tone/surround/settings writes remain disabled. The default control-volume ceiling is 49, the highest captured explicit write, not a verified device maximum.
 
 ## Runtime synchronization
 

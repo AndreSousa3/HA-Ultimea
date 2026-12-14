@@ -1,0 +1,87 @@
+"""Offline HCI snoop parser contract; synthetic packets, no device identifiers."""
+from __future__ import annotations
+
+import importlib.util
+import io
+from pathlib import Path
+import struct
+
+import pytest
+
+SCRIPT = Path(__file__).parents[1] / "scripts" / "extract-ultimea-snoop.py"
+spec = importlib.util.spec_from_file_location("ultimea_capture_extractor", SCRIPT)
+assert spec and spec.loader
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+
+def frame(header, group, cmd, data=b""):
+    return bytes([header, len(data), 0, group, cmd, *data, (0xAA+group+cmd+sum(data)) & 255])
+
+
+def acl(handle, boundary, payload):
+    return b"\x02" + struct.pack("<HH", handle | boundary << 12, len(payload)) + payload
+
+
+def l2cap(opcode, value, cid=4):
+    att = bytes([opcode, 0x11, 0x00]) + value
+    return struct.pack("<HH", len(att), cid) + att
+
+
+def snoop(*packets):
+    stream = io.BytesIO(struct.pack(">8sII", b"btsnoop\x00", 1, 1002))
+    stream.seek(0, io.SEEK_END)
+    for i, (direction, packet) in enumerate(packets):
+        stream.write(struct.pack(">IIIIQ", len(packet), len(packet), direction, 0, i*1_000_000))
+        stream.write(packet)
+    stream.seek(0)
+    return stream
+
+
+def test_extract_valid_write_and_fragmented_notification_only():
+    tx = frame(0xAA, 2, 3, b"\x0f")
+    rx = frame(0xBB, 2, 3, b"\x0f")
+    fragmented = l2cap(0x1B, rx)
+    result = mod.extract(snoop(
+        (0, acl(1, 2, l2cap(0x52, tx))),
+        (1, acl(1, 2, fragmented[:7])),
+        (0, acl(2, 2, l2cap(0x52, b"not ultimea"))),
+        (1, acl(1, 1, fragmented[7:])),
+    ))
+    assert "# Exported frames: 2; omitted valid frames: 0" in result
+    assert result[3] == "+0.000s link=1 APP->BAR 02:03 " + tx.hex(" ")
+    assert result[4] == "+3.000s link=1 BAR->APP 02:03 " + rx.hex(" ")
+
+
+def test_omits_identity_name_and_nonprotocol_traffic():
+    frames = [
+        (1, acl(1, 2, l2cap(0x1B, frame(0xBB, 1, 4, b"TEST-SERIAL")))),
+        (0, acl(1, 2, l2cap(0x52, frame(0xAA, 2, 1, b"PRIVATE NAME")))),
+        (1, acl(1, 2, l2cap(0x1B, frame(0xBB, 0, 1, b"\x01\x02")))),
+        (1, acl(1, 2, l2cap(0x1B, frame(0xBB, 1, 2, b"PRIVATE NICKNAME")))),
+        (0, acl(1, 2, l2cap(0x52, frame(0xAA, 2, 3, b"\x10"), cid=5))),
+        (1, acl(1, 2, l2cap(0x1B, frame(0xBB, 2, 3, b"\x10")[:-1] + b"\xff"))),
+        (1, acl(1, 2, l2cap(0x1B, frame(0xAA, 2, 3, b"\x10")))),
+    ]
+    report = mod.extract(snoop(*frames))
+    assert len(report) == 3
+    assert "# Exported frames: 0; omitted valid frames: 4" in report
+
+
+def test_unknown_short_controls_and_safe_eq_curve_are_preserved():
+    curve = b"\x08" + b"".join(struct.pack("<Hh", frequency, 0) for frequency in mod.FREQUENCIES)
+    tx = frame(0xAA, 2, 0x19, b"\x02\x03")
+    rx = frame(0xBB, 2, 4, curve)
+    report = mod.extract(snoop(
+        (0, acl(1, 2, l2cap(0x12, tx))),
+        (1, acl(1, 2, l2cap(0x1D, rx))),
+    ))
+    assert report[3].endswith(tx.hex(" "))
+    assert report[4].endswith(rx.hex(" "))
+
+
+def test_unsupported_format_and_truncated_record_fail_clearly():
+    with pytest.raises(ValueError, match="Expected"):
+        mod.extract(io.BytesIO(struct.pack(">8sII", b"btsnoop\x00", 1, 1001)))
+    with pytest.raises(ValueError, match="Truncated"):
+        mod.extract(io.BytesIO(struct.pack(">8sII", b"btsnoop\x00", 1, 1002) + b"x"))
