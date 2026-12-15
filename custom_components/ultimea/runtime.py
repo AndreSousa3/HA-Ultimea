@@ -15,6 +15,9 @@ from homeassistant.core import callback
 from .const import (
     CMD_SOUND_MODE,
     CMD_POWER,
+    CMD_SOURCE,
+    F40_CMD_PLAYBACK,
+    Source,
     CMD_XUPMIX,
     GROUP_CAPABILITIES,
     GROUP_CONTROL,
@@ -36,7 +39,7 @@ from .const import (
     TRANSPORT_COMMON,
 )
 from .device import UltimeaCommandError, UltimeaDevice as BaseUltimeaDevice, UltimeaError
-from .profiles import can_write_feature, decode_sound_mode_value, decode_source_value, profile_for_model
+from .profiles import F40_PROFILE, can_write_feature, decode_sound_mode_value, decode_source_value, profile_for_model
 from .eq_style import build_style_payload, parse_d80_profile
 from .protocol import (
     EQ_CUSTOM_PROFILE,
@@ -64,6 +67,7 @@ class UltimeaDevice(BaseUltimeaDevice):
         self._sound_mode_lock = asyncio.Lock()
         self._safe_code_lock = asyncio.Lock()
         self._session_generation = 0
+        self._input_lock = asyncio.Lock()
         self._profile_reply_expected: int | None = None
         self._runtime_ready = False
         self._observed_poll_task: asyncio.Task[None] | None = None
@@ -266,6 +270,7 @@ class UltimeaDevice(BaseUltimeaDevice):
 
     def _reset_safe_code_session(self, *, preserve_mode: bool = False) -> None:
         self._session_generation += 1
+        self.state.bluetooth_playing = None
         self._clear_profile_curve()
         # Scalar mode state is last-observed, just like volume and mute.
         # Profiles with editable EQ/Style retain their existing strict
@@ -405,7 +410,62 @@ class UltimeaDevice(BaseUltimeaDevice):
                 return
         super()._resolve_pending(frame)
 
+    @property
+    def bluetooth_playback_available(self) -> bool:
+        return (
+            profile_for_model(self.identity.model) is F40_PROFILE
+            and self.state.source is Source.BLUETOOTH
+            and self.state.power is not False
+        )
+
+    async def async_set_source(self, source: Source) -> None:
+        async with self._input_lock:
+            await super().async_set_source(source)
+
+    async def async_bluetooth_playback(self, action: int) -> None:
+        """F40 only. Recheck the input after reconnect before forwarding a key."""
+        async with self._input_lock:
+            if action not in (1, 2, 3) or not self.bluetooth_playback_available:
+                raise UltimeaCommandError("Playback requires Skywave F40 Bluetooth input")
+            with self._connection_activity():
+                if await self.async_query(GROUP_INFO, INFO_SOURCE) != b"\x02":
+                    raise UltimeaCommandError("Bluetooth input is no longer active")
+                data = bytes([action])
+                if action != 3:
+                    await self._async_request(
+                        GROUP_CONTROL, F40_CMD_PLAYBACK, data,
+                        expected_data=b"\x02" + data, timeout=3.0,
+                    )
+                    return
+                # Next sends AVRCP Forward but no BLE status. Never retry a skip.
+                async with self._command_lock:
+                    client = self._client
+                    if not (self.connected and self._safe_code_authenticated
+                            and self._write_uuid and self.bluetooth_playback_available):
+                        raise UltimeaCommandError("Bluetooth session changed")
+                    try:
+                        await client.write_gatt_char(
+                            self._write_uuid, build_command(GROUP_CONTROL, F40_CMD_PLAYBACK, data),
+                            response=False,
+                        )
+                    except Exception as err:
+                        raise UltimeaCommandError(str(err)) from err
+
     def _handle_control_frame(self, frame: UltimeaFrame) -> bool:
+        if profile_for_model(self.identity.model) is F40_PROFILE:
+            if frame.command == F40_CMD_PLAYBACK:
+                if self.bluetooth_playback_available and frame.data in (b"\x02\x01", b"\x02\x02"):
+                    self.state.bluetooth_playing = frame.data[1] == 1
+                    return True
+                return False
+            if frame.command == CMD_SOURCE and len(frame.data) == 1:
+                self.state.raw_source = frame.data[0]
+                self.state.source = decode_source_value(self.identity.model, frame.data[0], info=False)
+                if self.state.source is not Source.BLUETOOTH:
+                    self.state.bluetooth_playing = None
+                return True
+        if frame.command == CMD_POWER and frame.data == b"\x00":
+            self.state.bluetooth_playing = None
         if (
             frame.command == CMD_XUPMIX and len(frame.data) == 1
             and frame.data[0] in (0, 1)
@@ -441,6 +501,7 @@ class UltimeaDevice(BaseUltimeaDevice):
         """Decode GET responses; unknown modes must not retain stale Style state."""
         data = frame.data
         if frame.command == INFO_POWER and data == b"\x00":
+            self.state.bluetooth_playing = None
             self._clear_profile_curve()
             self.state.raw_sound_mode = None
             self.state.sound_mode = None
@@ -450,6 +511,8 @@ class UltimeaDevice(BaseUltimeaDevice):
         if frame.command == INFO_SOURCE and len(data) == 1:
             self.state.raw_source = data[0]
             self.state.source = decode_source_value(self.identity.model, data[0], info=True)
+            if self.state.source is not Source.BLUETOOTH:
+                self.state.bluetooth_playing = None
             return True
         if frame.command == INFO_SOUND_MODE and len(data) == 1:
             self._apply_sound_mode(data[0])

@@ -35,9 +35,10 @@ def code(monkeypatch):
     class MediaFlags(IntFlag):
         TURN_ON=1; TURN_OFF=2; VOLUME_SET=4; VOLUME_STEP=8
         VOLUME_MUTE=16; SELECT_SOURCE=32; SELECT_SOUND_MODE=64
+        PLAY=128; PAUSE=256; NEXT_TRACK=512
 
     class MediaState(StrEnum):
-        ON='on'; OFF='off'
+        ON='on'; OFF='off'; PLAYING='playing'; PAUSED='paused'
 
     module('homeassistant')
     module('homeassistant.components')

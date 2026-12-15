@@ -486,26 +486,22 @@ M20_PRO_PROFILE = UltimeaModelProfile(
     power_on_supported=False,
 )
 
-# Issue #47: V125 Android HCI capture plus common-v1 diagnostic. Every
-# recorded 02:03, 02:0A, 02:04 and 02:16 write has a matching BB echo.
-# The shared mode enum and X-Upmix flag/GET/SET mapping are capture-backed,
-# but the unlabeled app actions still need contributor confirmation in HA.
+# Issue #47, V125. The F40 echoes the eARC write (10) then reports 00.
 F40_VERIFIED_FEATURES = frozenset({
     Feature.VOLUME, Feature.MUTE, Feature.SOUND_MODE, Feature.XUPMIX,
+    Feature.SOURCE, Feature.POWER,
 })
 F40_PROFILE = UltimeaModelProfile(
     key="skywave_f40",
     verified=True,
     verified_features=F40_VERIFIED_FEATURES,
     wire_features={f: spec for f, spec in D80_WIRE_FEATURES.items() if f in F40_VERIFIED_FEATURES},
-    sound_mode_values={
-        mode: SOUND_MODE_TO_VALUE[mode]
-        for mode in (SoundMode.MUSIC, SoundMode.VOICE, SoundMode.SPORT, SoundMode.NIGHT, SoundMode.GAME)
-    },
-    # Movie 01 was observed as a GET, not a SET. Preserve its status
-    # without exposing a setter that has not been captured.
-    sound_mode_read_values={value: mode for mode, value in SOUND_MODE_TO_VALUE.items() if 1 <= value <= 6},
-    default_volume_max=49,  # Highest explicitly written level; actual maximum unknown.
+    source_control_values={source: SOURCE_TO_VALUE[source] for source in (
+        Source.EARC, Source.OPTICAL, Source.BLUETOOTH, Source.USB
+    )},
+    source_info_values={0: Source.EARC, 1: Source.OPTICAL, 2: Source.BLUETOOTH, 4: Source.USB},
+    sound_mode_values={m: v for m, v in SOUND_MODE_TO_VALUE.items() if 1 <= v <= 6},
+    default_volume_max=100,
     xupmix_ack_echo=True,
     power_on_supported=False,
     power_off_disconnect_fallback=False,
@@ -585,6 +581,8 @@ def decode_source_value(
         if profile.source_info_values:
             return profile.decode_info_source(value)
         return INFO_VALUE_TO_SOURCE.get(value)
+    if profile is F40_PROFILE and value == 0:
+        return Source.EARC
     if profile.source_control_values:
         return profile.decode_control_source(value)
     return VALUE_TO_SOURCE.get(value)

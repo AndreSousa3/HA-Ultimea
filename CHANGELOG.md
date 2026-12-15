@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.15b1
+
+### Skywave F40 beta
+
+- **Check volume automations before updating.** The owner confirmed the maximum is 100. The previous default was 49, so the same percentage can now play louder. Explicit values under Maximum protocol volume remain unchanged.
+- Select Movie alongside Music, Voice, Sport, Night and Game. Switch among eARC, Optical, Bluetooth and USB. Both eARC notification values now show the same input.
+- Turn the soundbar off with a confirmed response. Bluetooth power-on remains unavailable.
+- Use Play, Pause and Next track on Bluetooth input. Play and Pause follow the reported status. Next sends one request without retrying.
+- Thanks to @rpi4aosp14-create for confirming volume, mute, five sound modes and X-Upmix and providing a second capture in [#47](https://github.com/Chreece/HA-Ultimea/issues/47). The new controls passed offline replay and need hardware feedback.
+
 ## 2026.12.14b2
 
 ### Added
