@@ -306,7 +306,17 @@ The [reporter's Android HCI capture](https://github.com/Chreece/HA-Ultimea/issue
 | Sound mode | `02:04` | `01:08` | 02, 03, 04, 05, 06 written and echoed; Movie 01 read only |
 | X-Upmix candidate | `02:16` | `01:18` | Initial GET 01, SET 00 and 01 both echoed; capability index 24 set |
 
-The F40 uses the existing common decoder for read-only status. The five mode IDs match the common Music/Voice/Sport/Night/Game enum; the labels and X-Upmix semantics still need app/HA confirmation because the capture was not action-labeled. The distinct write and read mode maps retain the Movie state without offering an unobserved Movie SET. X-Upmix uses the captured exact echo and fresh INFO verification if the echo is missed, without changing the D80 policy. The 02:17 and 02:18 pushes have not been identified and do not enable new controls. Night selection also produced volume/brightness/prompt pushes; these are not evidence of standalone settings setters. Power and input writes, Movie selection, EQ/Style and tone/surround/settings writes remain disabled. The default control-volume ceiling is 49, the highest captured explicit write, not a verified device maximum.
+The [second V125 capture and owner report](https://github.com/Chreece/HA-Ultimea/issues/47#issuecomment-7715798087) confirm the first five modes, volume (maximum 100), mute and X-Upmix. The F40 uses an exact X-Upmix echo with fresh INFO fallback. The follow-up adds the following evidence.
+
+| Function | CONTROL | Response |
+| --- | --- | --- |
+| Movie | `02:04 01` | Exact echo after unrelated tone updates |
+| Input | `02:02` with eARC 10, Optical 01, Bluetooth 02 or USB 04 | Exact echo, then eARC reports 00. Only send 10 for eARC. |
+| Power off | `02:09 00` | Exact echo before disconnect. Never assume success on link loss. |
+| Bluetooth Play / Pause | `02:17 01` / `02:17 02` | AVRCP 44 / 46, then `02:17 02 01` / `02:17 02 02` |
+| Bluetooth Next | `02:17 03` | AVRCP 4B twice across two distinct requests. No BLE acknowledgement or retry. |
+
+No wake, previous track or USB playback verification. The three signed values in 02:18 and individual 02:19 and 02:1A writes were echoed. Slider labels and order still need confirmation. Do not expose them yet.
 
 ## Runtime synchronization
 

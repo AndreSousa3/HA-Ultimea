@@ -316,6 +316,7 @@ def test_d70_media_player_exposes_only_turnoff():
     exec(source, scope)
     media = scope[name]()
     media.device = SimpleNamespace(
+        bluetooth_playback_available=False,
         identity=SimpleNamespace(model="Poseidon D70"),
         capabilities=SimpleNamespace(features=set(profiles.VERIFIED_D70_FEATURES)),
     )

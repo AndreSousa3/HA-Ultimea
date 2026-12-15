@@ -42,6 +42,7 @@ class UltimeaState:
     screen_timeout: ScreenTimeout | None = None
     prompt_sound: PromptSound | None = None
     standby_minutes: int | None = None
+    bluetooth_playing: bool | None = None
     xupmix_enabled: bool | None = None
     eq_profile_id: int | None = None
     eq_band_gains_tenths_db: tuple[int, ...] | None = None

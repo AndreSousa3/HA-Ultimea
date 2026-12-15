@@ -163,6 +163,9 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
             features |= MediaPlayerEntityFeature.SELECT_SOURCE
         if self._can_write(Feature.SOUND_MODE):
             features |= MediaPlayerEntityFeature.SELECT_SOUND_MODE
+        if self.device.bluetooth_playback_available:
+            features |= (MediaPlayerEntityFeature.PLAY | MediaPlayerEntityFeature.PAUSE
+                         | MediaPlayerEntityFeature.NEXT_TRACK)
         return features
 
     @property
@@ -191,6 +194,8 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
     def state(self) -> MediaPlayerState | None:
         if self.device.state.power is False:
             return MediaPlayerState.OFF
+        if self.device.bluetooth_playback_available and self.device.state.bluetooth_playing is not None:
+            return MediaPlayerState.PLAYING if self.device.state.bluetooth_playing else MediaPlayerState.PAUSED
         if self.device.state.power is True:
             return MediaPlayerState.ON
         return None
@@ -260,6 +265,15 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
             await coro
         except UltimeaError as err:
             raise HomeAssistantError(str(err)) from err
+
+    async def async_media_play(self) -> None:
+        await self._run(self.device.async_bluetooth_playback(1))
+
+    async def async_media_pause(self) -> None:
+        await self._run(self.device.async_bluetooth_playback(2))
+
+    async def async_media_next_track(self) -> None:
+        await self._run(self.device.async_bluetooth_playback(3))
 
     async def async_turn_on(self) -> None:
         await self._run(self.device.async_set_power(True))
