@@ -91,7 +91,7 @@ class UltimeaDevice(BaseUltimeaDevice):
         self.capabilities.features.difference_update(
             {Feature.EQUALIZER, Feature.STYLE, Feature.XUPMIX} - profile.verified_features
         )
-        self.capabilities.features.update(profile.verified_features)
+        self.capabilities.features.update(profile.verified_features | profile.confirmed_read_features)
 
     async def async_start(self) -> None:
         """Prime cached reachability without BLE I/O during HA boot."""

@@ -827,7 +827,7 @@ class UltimeaDevice:
         except UltimeaError as err:
             _LOGGER.debug("ULTIMEA fetchAbilities not available: %s", err)
 
-        features = set(profile.verified_features)
+        features = set(profile.verified_features | profile.confirmed_read_features)
         probes: tuple[tuple[Feature, int, Callable[[bytes], bool]], ...] = (
             (Feature.POWER, INFO_POWER, lambda d: len(d) == 1 and d[0] in (0, 1)),
             (Feature.MUTE, INFO_MUTE, lambda d: len(d) == 1 and d[0] in (0, 1)),

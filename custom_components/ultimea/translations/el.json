@@ -44,6 +44,7 @@
     },
     "number": {"equalizer_band": {"name": "EQ {frequency}"}},
     "switch": {"xupmix": {"name": "X-Upmix"}},
+    "binary_sensor": {"observed_mute": {"name": "Σίγαση (μόνο ανάγνωση)"}},
     "sensor": {"capabilities": {"name": "Δυνατότητες"}, "style_band": {"name": "Στυλ {frequency}"}, "observed_volume": {"name": "Ένταση (μόνο ανάγνωση)"}, "observed_source": {"name": "Είσοδος (μόνο ανάγνωση)"}, "observed_sound_mode": {"name": "Λειτουργία ήχου (μόνο ανάγνωση)"}},
     "button": {"style_reset": {"name": "Επαναφορά στυλ"}, "style_bass": {"name": "Στυλ Bass"}, "style_rock": {"name": "Στυλ Rock"}, "style_pop": {"name": "Στυλ Pop"}, "style_classical": {"name": "Στυλ Classical"}}
   }

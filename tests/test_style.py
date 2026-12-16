@@ -55,6 +55,7 @@ def code(monkeypatch):
     module('homeassistant.helpers.entity_platform', AddConfigEntryEntitiesCallback=object)
     module('homeassistant.helpers.device_registry', CONNECTION_BLUETOOTH='bluetooth', DeviceInfo=dict)
     module('homeassistant.components.sensor', SensorEntity=type('SensorEntity', (Entity,), {}))
+    module('homeassistant.components.binary_sensor', BinarySensorEntity=type('BinarySensorEntity', (Entity,), {}))
     module('homeassistant.components.button', ButtonEntity=type('ButtonEntity', (Entity,), {}))
     module('homeassistant.components.number', NumberEntity=type('NumberEntity', (Entity,), {}),
            NumberMode=SimpleNamespace(SLIDER='slider'))
@@ -70,7 +71,7 @@ def code(monkeypatch):
     package.__path__ = [str(COMPONENT)]
     loaded = SimpleNamespace(bluetooth=bt)
     for name in ('const', 'protocol', 'eq_style', 'profiles', 'models', 'device', 'runtime',
-                 'entity', 'sensor', 'button', 'media_player', 'number'):
+                 'entity', 'sensor', 'binary_sensor', 'button', 'media_player', 'number'):
         fullname = f'_ultimea_style_test.{name}'
         spec = importlib.util.spec_from_file_location(fullname, COMPONENT / f'{name}.py')
         mod = importlib.util.module_from_spec(spec)

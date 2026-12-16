@@ -279,6 +279,9 @@ class UltimeaModelProfile:
     model_number: str | None = None
     apk_embedded: bool = False
     verified_features: frozenset[Feature] = frozenset()
+    # Read paths confirmed independently of a successful probe at this boot.
+    # These never authorize a SET, and missing values stay unknown.
+    confirmed_read_features: frozenset[Feature] = frozenset()
     wire_features: Mapping[Feature, FeatureWireSpec] = field(default_factory=dict)
     source_control_values: Mapping[Source, int] = field(default_factory=dict)
     source_info_values: Mapping[int, Source] = field(default_factory=dict)
@@ -471,6 +474,12 @@ APOLLO_S40_PRO_PROFILE = UltimeaModelProfile(
     key="apollo_s40_pro",
     verified=False,
     model_number="U3301",
+    # Issue #45: input was observed while powered on but may not answer
+    # when the soundbar is in standby. Preserve all confirmed read paths
+    # through setup/reprobes, even if an individual GET does not respond.
+    confirmed_read_features=frozenset({
+        Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE, Feature.MUTE,
+    }),
     observed_state_sensors=True,
     power_on_supported=False,
 )
