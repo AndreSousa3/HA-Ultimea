@@ -75,12 +75,12 @@ Download the source archive of the desired [release](https://github.com/Chreece/
 | Poseidon D50 | Power, volume, mute, inputs, 8 mode selections | 🧪 Beta · [needs testing](https://github.com/Chreece/HA-Ultimea/issues/43) |
 | Poseidon M60 | Power off, volume, mute, inputs, sound modes | 🧪 Beta · capture-backed; needs testing |
 | Aura A60 Pro | Read-only status | 🧪 Beta · [needs testing](https://github.com/Chreece/HA-Ultimea/issues/40) |
-| Apollo S40 Pro | Read-only status | 🧪 Beta · [Remote updates confirmed](https://github.com/Chreece/HA-Ultimea/issues/45); new sensors need testing |
-| Poseidon M20 Pro | Read-only status | 🧪 Beta · [Readback works](https://github.com/Chreece/HA-Ultimea/issues/46); refresh fallback needs testing |
-| Skywave F40 | Power off, volume, mute, four inputs, six modes, X-Upmix, Bluetooth play/pause/next | 🧪 Beta · [Capture-backed; needs testing](https://github.com/Chreece/HA-Ultimea/issues/47) |
+| Apollo S40 Pro | Read-only status + mute sensor | 🧪 Beta · [Volume and mode sensors confirmed](https://github.com/Chreece/HA-Ultimea/issues/45); standby input fix needs testing |
+| Poseidon M20 Pro | Read-only status + mute sensor | 🧪 Beta · [Remote status updates confirmed](https://github.com/Chreece/HA-Ultimea/issues/46) |
+| Skywave F40 | Power off, volume, mute, four inputs, six modes, X-Upmix, Bluetooth play/pause/next | 🧪 Beta · [Volume, mute, five modes, X-Upmix and Bluetooth playback confirmed; new input/power feedback welcome](https://github.com/Chreece/HA-Ultimea/issues/47) |
 | Other compatible models | Read-only discovery/status where available | 🔎 [Needs more evidence](https://github.com/Chreece/HA-Ultimea/issues) |
 
-**Good to know:** Power-on is not available over Bluetooth on D70/M60. D50 Custom EQ and Style can be selected but not edited; its conservative default volume ceiling is 15 until the real maximum is confirmed. M100's latest connection fixes passed the contributor's initial hardware retest; BLE wake from deep standby is unavailable in the reported setup. Apollo, M20 Pro and F40 improvements are available in beta 2026.12.14b2. **F40 beta 2026.12.15b1** changes the default maximum from 49 to 100. Review percentage-based volume automations before updating as they may play louder. Explicit limits are kept. Bluetooth wake is unavailable.
+**Good to know:** Power-on is not available over Bluetooth on D70/M60. D50 Custom EQ and Style can be selected but not edited; its conservative default volume ceiling is 15 until the real maximum is confirmed. M100's latest connection fixes passed the contributor's initial hardware retest; BLE wake from deep standby is unavailable in the reported setup. Apollo and M20 Pro status improvements are available in beta 2026.12.16b1. **F40 beta 2026.12.15b1** changes the default maximum from 49 to 100. Review percentage-based volume automations before updating as they may play louder. Explicit limits are kept. Bluetooth wake is unavailable.
 
 Don't see your model? Try adding it and [tell us what you find](#help-and-feedback). New controls are added when there is reliable evidence for that particular model.
 
@@ -97,6 +97,10 @@ The blueprint is installed automatically when the integration first loads. Go to
 
 [Setup guide and examples](docs/ADAPTIVE_AUDIO_BLUEPRINT.md) · [Blueprint source](blueprints/automation/ultimea/adaptive_room_audio.yaml)
 
+## Music Assistant
+
+You can combine ULTIMEA volume and mute controls with a Music Assistant player that sends audio to the soundbar (for example a TV/streamer connected by eARC or an audio host already paired via Bluetooth). See the [Music Assistant setup guide](docs/MUSIC_ASSISTANT.md) for details. ULTIMEA's Bluetooth Low Energy control connection does not stream music.
+
 ## Integration settings
 
 Open the ULTIMEA integration's **Configure** options to adjust:
@@ -108,7 +112,7 @@ Open the ULTIMEA integration's **Configure** options to adjust:
 | Maximum protocol volume | 100 (D50: 15) | Set the confirmed maximum for your particular soundbar so the Home Assistant volume scale is correct. |
 | Unavailable heartbeat interval | 30 seconds | Adjust how often the integration tries to recover an unavailable soundbar. |
 
-With a persistent connection, supported device notifications update Home Assistant as you use the physical remote. The new M20 Pro profile uses the heartbeat interval for a targeted read-only refresh while connected (default 30 seconds), pending hardware testing. With on-demand connections, status is refreshed when the integration reads the device again; the last known status may not reflect remote changes made while disconnected. Editable EQ/Style curves are not cached across Bluetooth sessions.
+With a persistent connection, supported device notifications update Home Assistant as you use the physical remote. The M20 Pro profile uses the heartbeat interval for a targeted read-only refresh while connected (default 30 seconds). Its owner confirmed 1–3 second status updates when using the physical remote; the fallback remains in place. With on-demand connections, status is refreshed when the integration reads the device again; the last known status may not reflect remote changes made while disconnected. Editable EQ/Style curves are not cached across Bluetooth sessions.
 
 ## Help and feedback
 

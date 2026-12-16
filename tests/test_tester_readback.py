@@ -150,3 +150,63 @@ def test_m100_deep_standby_does_not_enable_power_on(code):
     profile = code.profiles.profile_for_model("Poseidon M100")
     assert not profile.power_on_supported
     assert not code.profiles.can_turn_on("Poseidon M100", list(code.const.Feature))
+
+
+def test_apollo_input_sensor_survives_startup_in_standby(code):
+    """Issue #45: input is absent in cached capabilities while bar is off."""
+    async def run():
+        dev, peer = device_with_peer(code, model="Apollo S40 Pro")
+        dev.restore_capabilities(features=["power", "volume", "sound_mode"])
+        dev.state.power = False
+        # The cached input flag was missing. Entity setup still creates it.
+        sensors = []
+        entry = SimpleNamespace(runtime_data=SimpleNamespace(device=dev))
+        await code.sensor.async_setup_entry(None, entry, sensors.extend)
+        observed = {e._feature: e for e in sensors if hasattr(e, "_feature")}
+        source = observed[code.const.Feature.SOURCE]
+        assert source.native_value is None
+        assert dev.supports(code.const.Feature.SOURCE)
+        assert not code.profiles.writable_features_for_model(dev.identity.model, dev.capabilities.features)
+
+        async def query(command, **kwargs):
+            if command == code.const.INFO_SOURCE:
+                return None  # standby: no current source reply
+            return b"\x00" if command == code.const.INFO_POWER else None
+
+        dev._async_try_query = AsyncMock(side_effect=query)
+        await dev.async_detect_capabilities()
+        assert dev.supports(code.const.Feature.SOURCE)
+        assert source.native_value is None
+        # The same entity updates when the device starts reporting an input.
+        peer.rx(1, 13, b"\x01")
+        peer.rx(1, 6, b"\x03")
+        assert source.native_value == "AUX"
+        peer.rx(2, 2, b"\x02")
+        assert source.native_value == "Bluetooth"
+        assert not any(group == 2 for group, _, _ in peer.trace)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("model,expected", [
+    ("Apollo S40 Pro", True), ("Poseidon M20 Pro", True),
+    ("Poseidon D80 Boom", False), ("Unknown model", False),
+])
+def test_read_only_mute_sensor(code, model, expected):
+    async def run():
+        dev, peer = device_with_peer(code, model=model)
+        dev.restore_capabilities(features=["mute"])
+        entry = SimpleNamespace(runtime_data=SimpleNamespace(device=dev))
+        entities = []
+        await code.binary_sensor.async_setup_entry(None, entry, entities.extend)
+        assert bool(entities) == expected
+        if not expected:
+            return
+        (sensor,) = entities
+        assert sensor.is_on is None
+        peer.rx(1, 14, b"\x00")
+        assert sensor.is_on is True
+        peer.rx(2, 10, b"\x01")
+        assert sensor.is_on is False
+        assert not peer.trace
+        assert not code.profiles.can_write_feature(model, code.const.Feature.MUTE, dev.capabilities.features)
+    asyncio.run(run())

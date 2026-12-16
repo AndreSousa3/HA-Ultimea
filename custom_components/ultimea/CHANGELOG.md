@@ -4,6 +4,19 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.16b1
+
+### Fixed
+
+- Apollo S40 Pro (issue #45): expose the input sensor even when the soundbar starts in standby or the cached capability list lacks the input feature. Preserve previously confirmed read paths during a capability re-probe; the sensor remains unknown until an input is reported.
+- Add a read-only muted binary sensor to models with observed-status sensors and a confirmed/probed mute feature, including Apollo S40 Pro and Poseidon M20 Pro. It follows the reported mute state and provides no write control.
+
+### Contributor follow-up
+
+- Poseidon M20 Pro (issue #46): the owner confirmed remote-driven volume, sound mode and input updates in 1–3 seconds on beta 2026.12.15b1. Leave the existing model-specific readback fallback in place; writes still need command evidence.
+- Skywave F40 (issue #47): the owner confirmed Bluetooth play, pause and next in 2026.12.15b1. Previous track and the five tone/speaker adjustment mappings still need labelled capture evidence.
+- Added [Music Assistant setup guidance](docs/MUSIC_ASSISTANT.md) for using a separate audio player with ULTIMEA volume/mute control. The BLE integration does not carry an audio stream.
+
 ## 2026.12.15b1
 
 ### Skywave F40 beta
