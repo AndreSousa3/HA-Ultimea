@@ -4,6 +4,21 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.18b1
+
+### Added
+
+- **Poseidon M20 Pro (#46):** capture-backed power on/off (when BLE is reachable), absolute volume, Bluetooth/AUX/USB/Optical input, all six standard sound modes and three tone sliders. Keep existing status sensors and connected readback; mute remains read-only. Default maximum volume is now 31 from the device capability block; verify the actual range and review percentage-based volume automations. Existing explicit limits are retained.
+- **Poseidon M100 (#48):** add Sport, volume, mute, Optical/Bluetooth/USB/eARC, power off, X-Upmix, three tone sliders and surround level. Preserve the three-second mode acknowledgement window and allow delayed input echoes. BLE wake stays disabled. Custom EQ can be observed but not selected or edited until safe nonzero-curve writes are established.
+- **Skywave F40 (#47):** five capture-backed sliders: Bass, Midrange, Treble, Surround (−6 to +6), and Up-firing (−3 to +3). Previous Track still needs a labelled Bluetooth playback capture.
+- **Skywave X40 (#54):** dedicated read-only profile and observed volume, input, mode and mute sensors. Raw input 16 has the provisional eARC label; exact input confirmation and SET captures are still needed. No writes inherited from the F40.
+- Level adjustments validate signed ranges and fresh readback, keep sibling tone values unchanged, and require matching acknowledgement. The F40 tone labels were confirmed by its owner; M20 Pro and M100 tone label ordering uses the equivalent wire format and needs individual verification. Observed source/mode sensors now also expose raw codes.
+
+### Contributor follow-up
+
+- Apollo S40 Pro (#45): the owner confirmed that all four status sensors in 2026.12.16b1 respond correctly to the physical remote and on-bar buttons. Keep writes disabled until captured.
+- Thanks to @riesemann, @ReplicaObscura, @rpi4aosp14-create, @Diablec and @TeddyZee for the captures, diagnostics and hardware feedback. New write support is beta and has not yet been retested through Home Assistant on the physical devices.
+
 ## 2026.12.16b1
 
 ### Fixed

@@ -96,6 +96,14 @@ class UltimeaObservedStateSensor(UltimeaEntity, SensorEntity):
             self._attr_native_unit_of_measurement = "%"
 
     @property
+    def extra_state_attributes(self) -> dict[str, int]:
+        if self._feature is Feature.SOURCE and self.device.state.raw_source is not None:
+            return {"raw_source": self.device.state.raw_source}
+        if self._feature is Feature.SOUND_MODE and self.device.state.raw_sound_mode is not None:
+            return {"raw_sound_mode": self.device.state.raw_sound_mode}
+        return {}
+
+    @property
     def native_value(self) -> int | str | None:
         if self._feature is Feature.VOLUME:
             return self.device.state.raw_volume

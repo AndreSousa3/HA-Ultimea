@@ -1,4 +1,4 @@
-"""10-band Custom EQ number entities for hardware-verified ULTIMEA models."""
+"""Custom EQ and capture-backed audio level entities for ULTIMEA models."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from . import UltimeaRuntimeData
 from .const import Feature
 from .device import UltimeaError
 from .entity import UltimeaEntity
-from .profiles import can_write_feature
+from .profiles import LEVEL_CHANNELS, LEVEL_LIMITS, can_write_feature
 from .protocol import EQ_CUSTOM_PROFILE, EQ_FREQUENCIES_HZ
 
 
@@ -37,6 +37,44 @@ async def async_setup_entry(
                 for i, hz in enumerate(EQ_FREQUENCIES_HZ)
             ]
         )
+    levels = [
+        UltimeaAudioLevel(runtime.device, feature, index, channel)
+        for feature, channels in LEVEL_CHANNELS.items()
+        if can_write_feature(runtime.device.identity.model, feature, runtime.device.capabilities.features)
+        for index, channel in enumerate(channels)
+    ]
+    if levels:
+        async_add_entities(levels)
+
+
+class UltimeaAudioLevel(UltimeaEntity, NumberEntity):
+    _attr_native_step = 1
+    _attr_mode = NumberMode.SLIDER
+    _attr_icon = "mdi:tune-vertical"
+
+    def __init__(self, device, feature: Feature, index: int, channel: str) -> None:
+        super().__init__(device)
+        self._feature = feature
+        self._index = index
+        self._attr_translation_key = channel
+        self._attr_unique_id = f"{device.identity.serial or device.address}_level_{channel}"
+        self._attr_native_min_value = -LEVEL_LIMITS[feature]
+        self._attr_native_max_value = LEVEL_LIMITS[feature]
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.device.state.power is not False and self.native_value is not None
+
+    @property
+    def native_value(self) -> int | None:
+        levels = self.device.state.audio_levels.get(self._feature)
+        return levels[self._index] if levels is not None else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        try:
+            await self.device.async_set_audio_level(self._feature, self._index, value)
+        except UltimeaError as err:
+            raise HomeAssistantError(str(err)) from err
 
 
 class UltimeaEqualizerBand(UltimeaEntity, NumberEntity):
