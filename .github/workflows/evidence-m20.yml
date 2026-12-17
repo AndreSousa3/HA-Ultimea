@@ -1,0 +1,49 @@
+name: Extract public issue 46 numeric evidence
+on:
+  push:
+    branches: [evidence/m20-20261218]
+permissions:
+  contents: read
+jobs:
+  numeric:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch and filter numeric public attachment
+        shell: bash
+        run: |
+          curl -LfsS --max-time 40 https://github.com/user-attachments/files/36461714/ultimea_poseidon_clean.log -o /tmp/capture
+          python3 - <<'PY'
+          import runpy,re,struct,collections
+          from pathlib import Path
+          raw=Path('/tmp/capture').read_bytes()
+          e=runpy.run_path('scripts/extract-ultimea-snoop.py')
+          print('size',len(raw),'H4',raw.startswith(b'btsnoop\x00'))
+          def safe(frame):
+              g,c=frame[3:5];d=frame[5:-1]
+              if g==1 and c in (0x1b,0x1c,0x1d): 
+                  return not d or (len(d)==(12 if c==0x1b else 4) and all(0<=x<=255 for x in d))
+              return e['numeric_payload'](frame)
+          found=[]
+          if raw.startswith(b'btsnoop\x00'):
+              with Path('/tmp/capture').open('rb') as f:
+                  first=None
+                  for t,d,h,a in e['att_pdus'](f):
+                      if len(a)<3 or a[0] not in (e['ATT_NOTIFICATIONS'] if d else e['ATT_WRITES']):continue
+                      for frame in e['frames'](a[3:],0xbb if d else 0xaa):
+                          if first is None:first=t
+                          if safe(frame): found.append((round((t-first)/1e6,3),frame))
+          else:
+              content=raw.decode('utf-8',errors='replace')
+              print('text lines',len(content.splitlines()))
+              for i,l in enumerate(content.splitlines(),1):
+                  for match in re.finditer(r'(?i)(?<![0-9a-f])(?:aa|bb)(?:(?:[\s:,-]+)?[0-9a-f]{2}){5,260}',l):
+                      chunk=re.sub(r'[^0-9a-fA-F]','',match.group())
+                      if len(chunk)%2:continue
+                      value=bytes.fromhex(chunk)
+                      for frame in e['frames'](value,value[0]):
+                          if safe(frame):found.append((i,frame))
+          print('valid numeric frames',len(found))
+          for t,f in found[:800]:
+              print(t,f.hex(' '))
+          PY
