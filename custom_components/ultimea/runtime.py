@@ -39,7 +39,7 @@ from .const import (
     TRANSPORT_COMMON,
 )
 from .device import UltimeaCommandError, UltimeaDevice as BaseUltimeaDevice, UltimeaError
-from .profiles import F40_PROFILE, can_write_feature, decode_sound_mode_value, decode_source_value, profile_for_model
+from .profiles import F40_PROFILE, LEVEL_CHANNELS, LEVEL_LIMITS, LEVEL_WIRE_FEATURES, can_write_feature, decode_sound_mode_value, decode_source_value, profile_for_model
 from .eq_style import build_style_payload, parse_d80_profile
 from .protocol import (
     EQ_CUSTOM_PROFILE,
@@ -89,7 +89,7 @@ class UltimeaDevice(BaseUltimeaDevice):
         # Advanced audio capabilities cannot survive a change to an unrelated
         # profile (e.g. a cached Boom X-Upmix capability on a non-Boom D80).
         self.capabilities.features.difference_update(
-            {Feature.EQUALIZER, Feature.STYLE, Feature.XUPMIX} - profile.verified_features
+            {Feature.EQUALIZER, Feature.STYLE, Feature.XUPMIX, *LEVEL_WIRE_FEATURES} - profile.verified_features
         )
         self.capabilities.features.update(profile.verified_features | profile.confirmed_read_features)
 
@@ -275,6 +275,8 @@ class UltimeaDevice(BaseUltimeaDevice):
         # Scalar mode state is last-observed, just like volume and mute.
         # Profiles with editable EQ/Style retain their existing strict
         # invalidation policy; no session-bound curve can survive disconnect.
+        if not preserve_mode:
+            self.state.audio_levels.clear()
         if not preserve_mode or self.supports(Feature.EQUALIZER) or self.supports(Feature.STYLE):
             self.state.raw_sound_mode = None
             self.state.sound_mode = None
@@ -451,7 +453,78 @@ class UltimeaDevice(BaseUltimeaDevice):
                     except Exception as err:
                         raise UltimeaCommandError(str(err)) from err
 
+    @staticmethod
+    def _decode_audio_levels(feature: Feature, data: bytes, *, info: bool) -> tuple[int, ...] | None:
+        count = len(LEVEL_CHANNELS[feature])
+        limit = LEVEL_LIMITS[feature]
+        if info:
+            expected = bytes([(-limit) & 255, 10, limit]) * count
+            if len(data) != count * 4 or data[:count * 3] != expected:
+                return None
+            data = data[count * 3:]
+        if len(data) != count:
+            return None
+        values = tuple(int.from_bytes(bytes([v]), "little", signed=True) for v in data)
+        if any(v % 10 or abs(v) > limit * 10 for v in values):
+            return None
+        return tuple(v // 10 for v in values)
+
+    def _handle_audio_levels(self, frame: UltimeaFrame, *, info: bool) -> bool:
+        profile = profile_for_model(self.identity.model)
+        for feature, spec in LEVEL_WIRE_FEATURES.items():
+            wire = spec.read if info else spec.write
+            if frame.command != wire.command or feature not in profile.verified_features or not self.supports(feature):
+                continue
+            values = self._decode_audio_levels(feature, frame.data, info=info)
+            if values is not None:
+                self.state.audio_levels[feature] = values
+                return True
+            if info:
+                self.state.audio_levels.pop(feature, None)
+                return True
+        return False
+
+    async def async_set_audio_level(self, feature: Feature, index: int, value: float) -> None:
+        if feature not in LEVEL_WIRE_FEATURES or not can_write_feature(
+            self.identity.model, feature, self.capabilities.features
+        ):
+            raise UltimeaCommandError("Audio level write is not verified for this model")
+        limit = LEVEL_LIMITS[feature]
+        if not 0 <= index < len(LEVEL_CHANNELS[feature]) or not -limit <= value <= limit or int(value) != value:
+            raise UltimeaCommandError("Audio level is outside the verified range")
+        async with self._sound_mode_lock:
+            with self._connection_activity():
+                await self.async_ensure_connected()
+                generation = self._session_generation
+                if self.state.power is False:
+                    raise UltimeaCommandError("Soundbar is off")
+                spec = profile_for_model(self.identity.model).wire_spec(feature)
+                raw = await self.async_query(spec.read.group, spec.read.command)
+                current = self._decode_audio_levels(feature, raw, info=True)
+                if current is None or generation != self._session_generation or self.state.power is False:
+                    raise UltimeaCommandError("Fresh audio level readback unavailable")
+                updated = list(current)
+                updated[index] = int(value)
+                payload = bytes((n * 10) & 255 for n in updated)
+                if tuple(updated) == current:
+                    return
+                # Exact echo or a fresh matching readback, never cached state.
+                async def refresh() -> None:
+                    reply = await self.async_query(spec.read.group, spec.read.command)
+                    if generation != self._session_generation or self._decode_audio_levels(feature, reply, info=True) != tuple(updated):
+                        raise UltimeaCommandError("Audio level readback did not match")
+
+                await self._async_write_verified(
+                    spec.write.command, payload, feature=feature, refresh=refresh,
+                    is_expected=lambda: self.state.audio_levels.get(feature) == tuple(updated),
+                    timeout=3.0,
+                )
+                if generation != self._session_generation:
+                    raise UltimeaCommandError("Audio level write was not confirmed in the same Bluetooth session")
+
     def _handle_control_frame(self, frame: UltimeaFrame) -> bool:
+        if self._handle_audio_levels(frame, info=False):
+            return True
         if profile_for_model(self.identity.model) is F40_PROFILE:
             if frame.command == F40_CMD_PLAYBACK:
                 if self.bluetooth_playback_available and frame.data in (b"\x02\x01", b"\x02\x02"):
@@ -466,6 +539,7 @@ class UltimeaDevice(BaseUltimeaDevice):
                 return True
         if frame.command == CMD_POWER and frame.data == b"\x00":
             self.state.bluetooth_playing = None
+            self.state.audio_levels.clear()
         if (
             frame.command == CMD_XUPMIX and len(frame.data) == 1
             and frame.data[0] in (0, 1)
@@ -500,8 +574,11 @@ class UltimeaDevice(BaseUltimeaDevice):
     def _handle_info_frame(self, frame: UltimeaFrame) -> bool:
         """Decode GET responses; unknown modes must not retain stale Style state."""
         data = frame.data
+        if self._handle_audio_levels(frame, info=True):
+            return True
         if frame.command == INFO_POWER and data == b"\x00":
             self.state.bluetooth_playing = None
+            self.state.audio_levels.clear()
             self._clear_profile_curve()
             self.state.raw_sound_mode = None
             self.state.sound_mode = None
@@ -542,6 +619,8 @@ class UltimeaDevice(BaseUltimeaDevice):
                 Feature.PROMPT_SOUND: INFO_PROMPT_SOUND,
                 Feature.AUTO_STANDBY: INFO_AUTO_STANDBY,
                 Feature.XUPMIX: INFO_XUPMIX,
+                **{f: spec.read.command for f, spec in LEVEL_WIRE_FEATURES.items()
+                   if f in profile_for_model(self.identity.model).verified_features},
             }
             mode_reply = None
             for feature, command in query_for_feature.items():
@@ -673,7 +752,7 @@ class UltimeaDevice(BaseUltimeaDevice):
             raise UltimeaCommandError("X-Upmix is not hardware-verified on this device")
 
         if profile_for_model(self.identity.model).xupmix_ack_echo:
-            # F40 sends an exact echo. If it is missed, only a new matching
+            # F40 and M100 send exact echoes. If it is missed, only a new matching
             # INFO reply may confirm success, never a cached toggle value.
             data = bytes([1 if enabled else 0])
 
@@ -685,6 +764,7 @@ class UltimeaDevice(BaseUltimeaDevice):
             await self._async_write_verified(
                 CMD_XUPMIX, data, feature=Feature.XUPMIX,
                 refresh=refresh_xupmix, is_expected=lambda: self.state.xupmix_enabled is enabled,
+                timeout=3.0,
             )
             return
 

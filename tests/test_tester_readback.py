@@ -12,7 +12,6 @@ from test_style import code, device_with_peer
 
 @pytest.mark.parametrize("model,profile", [
     ("Apollo S40 Pro", "apollo_s40_pro"),
-    ("Poseidon M20 Pro", "poseidon_m20_pro"),
 ])
 def test_readonly_profiles_offer_raw_status_sensors_not_setters(code, model, profile):
     async def run():
@@ -118,7 +117,7 @@ def test_m20_poll_uses_only_probed_features_and_stops_after_disconnect(code):
         dev, peer = prepare_poll_device(code)
         dev.restore_capabilities(features=["volume", "source"], protocol_version=1)
         async def query(group, command, **kwargs):
-            assert (group, command) == (1, 7)
+            assert (group, command) == (1, 13)
             peer.is_connected = False
             raise code.device.UltimeaConnectionError("link lost")
         dev.async_query = AsyncMock(side_effect=query)

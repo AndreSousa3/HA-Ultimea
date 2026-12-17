@@ -27,7 +27,8 @@ def test_capture_profile_has_only_echoed_writes(code):
     assert not code.profiles.can_turn_on(model, list(code.const.Feature))
     assert code.profiles.writable_features_for_model(model, list(code.const.Feature)) == {
         code.const.Feature.SOURCE, code.const.Feature.POWER,
-        code.const.Feature.VOLUME, code.const.Feature.MUTE, code.const.Feature.SOUND_MODE, code.const.Feature.XUPMIX
+        code.const.Feature.VOLUME, code.const.Feature.MUTE, code.const.Feature.SOUND_MODE, code.const.Feature.XUPMIX,
+        code.const.Feature.TONE, code.const.Feature.SURROUND_LEVEL, code.const.Feature.HEIGHT_LEVEL
     }
     events = EVIDENCE["events"]
     for tx in (e for e in events if e["direction"] == "TX" and e["group"] == 2):

@@ -69,6 +69,9 @@ INFO_MUTE = 0x0E
 INFO_BRIGHTNESS = 0x0F
 INFO_AUTO_STANDBY = 0x17
 INFO_XUPMIX = 0x18
+INFO_TONE = 0x1B
+INFO_SURROUND_LEVEL = 0x1C
+INFO_HEIGHT_LEVEL = 0x1D
 
 CMD_DEVICE_NAME = 0x01
 CMD_SOURCE = 0x02
@@ -82,6 +85,9 @@ CMD_BRIGHTNESS = 0x0C
 CMD_AUTO_STANDBY = 0x15
 CMD_XUPMIX = 0x16
 F40_CMD_PLAYBACK = 0x17
+CMD_TONE = 0x18
+CMD_SURROUND_LEVEL = 0x19
+CMD_HEIGHT_LEVEL = 0x1A
 
 
 class Feature(StrEnum):
@@ -97,6 +103,9 @@ class Feature(StrEnum):
     PROMPT_SOUND = "prompt_sound"
     AUTO_STANDBY = "auto_standby"
     XUPMIX = "xupmix"
+    TONE = "tone"
+    SURROUND_LEVEL = "surround_level"
+    HEIGHT_LEVEL = "height_level"
     EQUALIZER = "equalizer"
     STYLE = "style"
     AUDIO_SIGNAL_FORMAT = "audio_signal_format"

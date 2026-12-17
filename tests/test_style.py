@@ -467,16 +467,16 @@ def test_m100_only_verified_modes_and_three_second_ack(code):
 
         dev._async_request = record
         for mode in (code.const.SoundMode.MOVIE, code.const.SoundMode.MUSIC,
-                     code.const.SoundMode.VOICE, code.const.SoundMode.NIGHT,
+                     code.const.SoundMode.VOICE, code.const.SoundMode.SPORT, code.const.SoundMode.NIGHT,
                      code.const.SoundMode.GAME):
             await dev.async_set_sound_mode(mode)
             assert dev.state.sound_mode is mode
-        assert calls == [(bytes([v]), 3.0) for v in (1, 2, 3, 5, 6)]
+        assert calls == [(bytes([v]), 3.0) for v in (1, 2, 3, 4, 5, 6)]
         with pytest.raises(code.device.UltimeaCommandError):
-            await dev.async_set_sound_mode(code.const.SoundMode.SPORT)
-        with pytest.raises(code.device.UltimeaCommandError):
-            await dev.async_set_volume(10)
-        assert len(calls) == 5
+            await dev.async_set_sound_mode(code.const.SoundMode.CUSTOM)
+        await dev.async_set_volume(10)
+        assert dev.state.raw_volume == 10
+        assert len(calls) == 6
     asyncio.run(run())
 
 

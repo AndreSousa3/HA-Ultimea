@@ -44,5 +44,6 @@ class UltimeaState:
     standby_minutes: int | None = None
     bluetooth_playing: bool | None = None
     xupmix_enabled: bool | None = None
+    audio_levels: dict[Feature, tuple[int, ...]] = field(default_factory=dict)
     eq_profile_id: int | None = None
     eq_band_gains_tenths_db: tuple[int, ...] | None = None

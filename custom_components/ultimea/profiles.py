@@ -23,6 +23,8 @@ from .const import (
     CMD_SOURCE,
     CMD_VOLUME,
     CMD_XUPMIX,
+    CMD_TONE, CMD_SURROUND_LEVEL, CMD_HEIGHT_LEVEL,
+    INFO_TONE, INFO_SURROUND_LEVEL, INFO_HEIGHT_LEVEL,
     DEFAULT_VOLUME_MAX,
     TRANSPORT_COMMON,
     GROUP_CONTROL,
@@ -75,6 +77,7 @@ POSEIDON_M100_MODEL = "Poseidon M100"
 POSEIDON_M20_PRO_MODEL = "Poseidon M20 Pro"
 APOLLO_S40_PRO_MODEL = "Apollo S40 Pro"
 SKYWAVE_F40_MODEL = "Skywave F40"
+SKYWAVE_X40_MODEL = "Skywave X40"
 POSEIDON_D70_MODEL = "Poseidon D70"
 POSEIDON_M60_MODEL = "Poseidon M60"
 AURA_A40_MODEL = "Aura A40"
@@ -272,6 +275,24 @@ FRONTIER_STATIC_WIRE_FEATURES: Mapping[Feature, FeatureWireSpec] = {
 }
 
 
+# Verified common-v1 signed-level commands. Each GET carries range triplets
+# followed by current signed values (one wire unit = one tenth of a level).
+LEVEL_WIRE_FEATURES = {
+    Feature.TONE: FeatureWireSpec(_info(INFO_TONE), _control(CMD_TONE)),
+    Feature.SURROUND_LEVEL: FeatureWireSpec(_info(INFO_SURROUND_LEVEL), _control(CMD_SURROUND_LEVEL)),
+    Feature.HEIGHT_LEVEL: FeatureWireSpec(_info(INFO_HEIGHT_LEVEL), _control(CMD_HEIGHT_LEVEL)),
+}
+LEVEL_CHANNELS = {
+    Feature.TONE: ("bass", "midrange", "treble"),
+    Feature.SURROUND_LEVEL: ("surround_level",),
+    Feature.HEIGHT_LEVEL: ("height_level",),
+}
+LEVEL_LIMITS = {
+    Feature.TONE: 6, Feature.SURROUND_LEVEL: 6, Feature.HEIGHT_LEVEL: 3,
+}
+STANDARD_MODES = {m: v for m, v in SOUND_MODE_TO_VALUE.items() if 1 <= v <= 6}
+
+
 @dataclass(frozen=True, slots=True)
 class UltimeaModelProfile:
     key: str
@@ -291,6 +312,7 @@ class UltimeaModelProfile:
     # Full frequency-table acknowledgements for ordinary mode selections.
     mode_table_ack_values: frozenset[int] = frozenset()
     sound_mode_ack_timeout: float = 2.0
+    source_ack_timeout: float = 2.0
     default_volume_max: int = DEFAULT_VOLUME_MAX
     observed_state_sensors: bool = False
     poll_observed_state: bool = False
@@ -401,20 +423,27 @@ D50_PROFILE = UltimeaModelProfile(
     power_off_disconnect_fallback=False,
 )
 
-# Issue #48: five selections tested in HA, three independently captured.
-# Sport, Custom, Style and all other writes are not established.
+# Issue #48: V18 labelled app follow-up and verified six-mode mapping.
+M100_FEATURES = VERIFIED_M60_FEATURES | {
+    Feature.XUPMIX, Feature.TONE, Feature.SURROUND_LEVEL,
+}
 M100_PROFILE = UltimeaModelProfile(
     key="poseidon_m100",
     verified=True,
-    verified_features=frozenset({Feature.SOUND_MODE}),
-    wire_features={Feature.SOUND_MODE: FeatureWireSpec(_info(INFO_SOUND_MODE), _control(CMD_SOUND_MODE))},
-    sound_mode_values={
-        mode: SOUND_MODE_TO_VALUE[mode]
-        for mode in (SoundMode.MOVIE, SoundMode.MUSIC, SoundMode.VOICE, SoundMode.NIGHT, SoundMode.GAME)
-    },
+    verified_features=M100_FEATURES,
+    wire_features={**M60_WIRE_FEATURES, Feature.XUPMIX: D80_WIRE_FEATURES[Feature.XUPMIX],
+                   **{f: LEVEL_WIRE_FEATURES[f] for f in (Feature.TONE, Feature.SURROUND_LEVEL)}},
+    source_control_values=M60_SOURCE_VALUES,
+    source_info_values=M60_INFO_SOURCE_VALUES,
+    sound_mode_values=STANDARD_MODES,
+    sound_mode_read_values={v: m for m, v in SOUND_MODE_TO_VALUE.items() if 1 <= v <= 7},
+    # A full Custom response establishes a read state, but sending its zero
+    # gains might overwrite user EQ. No Custom selector or EQ edits yet.
+    mode_table_ack_values=frozenset({7}),
     sound_mode_ack_timeout=3.0,
-    # Issue #48: deep standby stopped BLE advertising for eight hours;
-    # waking by TV/eARC restored visibility. Do not promise BLE wake.
+    source_ack_timeout=3.0,
+    default_volume_max=100,
+    xupmix_ack_echo=True,
     power_on_supported=False,
     power_off_disconnect_fallback=False,
 )
@@ -484,27 +513,54 @@ APOLLO_S40_PRO_PROFILE = UltimeaModelProfile(
     power_on_supported=False,
 )
 
-# Issue #46: V17 common v1 GETs work through an ESPHome proxy, but physical
-# remote changes produce no observed notifications. Poll proven readable
-# capabilities on an existing persistent connection only.
+# Issue #46: V17 exact app SET/echo pairs, max_volume_range=31.
+M20_FEATURES = frozenset({
+    Feature.POWER, Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE, Feature.TONE,
+})
+M20_SOURCES = {source: SOURCE_TO_VALUE[source] for source in (
+    Source.OPTICAL, Source.BLUETOOTH, Source.AUX, Source.USB,
+)}
 M20_PRO_PROFILE = UltimeaModelProfile(
     key="poseidon_m20_pro",
-    verified=False,
+    verified=True,
+    verified_features=M20_FEATURES,
+    confirmed_read_features=frozenset({Feature.MUTE}),
+    wire_features={**{f: D80_WIRE_FEATURES[f] for f in M20_FEATURES if f != Feature.TONE},
+                   Feature.TONE: LEVEL_WIRE_FEATURES[Feature.TONE]},
+    source_control_values=M20_SOURCES,
+    source_info_values={v: k for k, v in M20_SOURCES.items()},
+    sound_mode_values=STANDARD_MODES,
+    default_volume_max=31,
     observed_state_sensors=True,
     poll_observed_state=True,
+    power_on_supported=True,
+    power_off_disconnect_fallback=False,
+)
+
+# Issue #54: the X40 is a separate model. INFO source 10 uses the eARC
+# convention on the common-v1 family; reporter confirmation is requested.
+X40_PROFILE = UltimeaModelProfile(
+    key="skywave_x40",
+    verified=False,
+    confirmed_read_features=frozenset({
+        Feature.VOLUME, Feature.POWER, Feature.MUTE, Feature.SOUND_MODE, Feature.SOURCE,
+    }),
+    source_info_values={0x10: Source.EARC},
+    observed_state_sensors=True,
     power_on_supported=False,
 )
 
 # Issue #47, V125. The F40 echoes the eARC write (10) then reports 00.
 F40_VERIFIED_FEATURES = frozenset({
     Feature.VOLUME, Feature.MUTE, Feature.SOUND_MODE, Feature.XUPMIX,
-    Feature.SOURCE, Feature.POWER,
+    Feature.SOURCE, Feature.POWER, Feature.TONE, Feature.SURROUND_LEVEL, Feature.HEIGHT_LEVEL,
 })
 F40_PROFILE = UltimeaModelProfile(
     key="skywave_f40",
     verified=True,
     verified_features=F40_VERIFIED_FEATURES,
-    wire_features={f: spec for f, spec in D80_WIRE_FEATURES.items() if f in F40_VERIFIED_FEATURES},
+    wire_features={**{f: spec for f, spec in D80_WIRE_FEATURES.items() if f in F40_VERIFIED_FEATURES},
+                   **LEVEL_WIRE_FEATURES},
     source_control_values={source: SOURCE_TO_VALUE[source] for source in (
         Source.EARC, Source.OPTICAL, Source.BLUETOOTH, Source.USB
     )},
@@ -535,6 +591,8 @@ def profile_for_model(model: str | None) -> UltimeaModelProfile:
         return M60_PROFILE
     if normalized == SKYWAVE_F40_MODEL.casefold():
         return F40_PROFILE
+    if normalized == SKYWAVE_X40_MODEL.casefold():
+        return X40_PROFILE
     if normalized == APOLLO_S40_PRO_MODEL.casefold():
         return APOLLO_S40_PRO_PROFILE
     if normalized == POSEIDON_M20_PRO_MODEL.casefold():

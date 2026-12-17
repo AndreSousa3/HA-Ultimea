@@ -1038,18 +1038,19 @@ class UltimeaDevice:
             raise UltimeaCommandError(
                 f"source {source.value!r} is not proven for this ULTIMEA model"
             )
-        refresh = (
-            (lambda: self.async_query(spec.read.group, spec.read.command))
-            if spec.read is not None
-            else None
-        )
+        async def refresh_source() -> None:
+            reply = await self.async_query(spec.read.group, spec.read.command)
+            if len(reply) != 1 or decode_source_value(self.identity.model, reply[0], info=True) is not source:
+                raise UltimeaCommandError("Input readback did not confirm the requested source")
+
         data = bytes([value])
         await self._async_write_verified(
             spec.write.command,
             data,
             feature=Feature.SOURCE,
-            refresh=refresh,
+            refresh=refresh_source if spec.read is not None else None,
             is_expected=lambda: self.state.source is source,
+            timeout=profile.source_ack_timeout,
         )
 
     async def async_set_sound_mode(self, mode: SoundMode) -> None:

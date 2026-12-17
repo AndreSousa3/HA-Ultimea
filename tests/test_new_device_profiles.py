@@ -76,19 +76,22 @@ def test_d80_non_boom_never_gets_xupmix():
     assert boom.wire_spec(c.Feature.XUPMIX) is not None
 
 
-def test_m100_writes_are_limited_to_reporter_tested_modes():
+def test_m100_writes_are_limited_to_capture_backed_features():
     model = "Poseidon M100"
     profile = p.profile_for_model(model)
-    assert p.writable_features_for_model(model, list(c.Feature)) == {c.Feature.SOUND_MODE}
+    assert p.writable_features_for_model(model, list(c.Feature)) == {
+        c.Feature.SOUND_MODE, c.Feature.POWER, c.Feature.MUTE, c.Feature.VOLUME,
+        c.Feature.SOURCE, c.Feature.XUPMIX, c.Feature.TONE, c.Feature.SURROUND_LEVEL
+    }
     assert profile.sound_mode_ack_timeout == 3.0
     assert profile.wire_spec(c.Feature.SOUND_MODE).read.command == 8
     assert profile.wire_spec(c.Feature.SOUND_MODE).write.command == 4
     for value, mode in ((1, c.SoundMode.MOVIE), (2, c.SoundMode.MUSIC), (3, c.SoundMode.VOICE),
-                        (5, c.SoundMode.NIGHT), (6, c.SoundMode.GAME)):
+                        (4, c.SoundMode.SPORT), (5, c.SoundMode.NIGHT), (6, c.SoundMode.GAME)):
         assert p.sound_mode_value_for_model(model, mode) == value
         assert p.decode_sound_mode_value(model, value) is mode
-    for mode in (c.SoundMode.SPORT, c.SoundMode.CUSTOM, c.SoundMode.STYLE):
+    for mode in (c.SoundMode.CUSTOM, c.SoundMode.STYLE):
         assert p.sound_mode_value_for_model(model, mode) is None
     assert not p.can_turn_on(model, list(c.Feature))
-    for model in ("Poseidon M20 Pro", "Apollo S40 Pro", "Aura A40", "Aura A60 Pro", "Unknown soundbar"):
+    for model in ("Skywave X40", "Apollo S40 Pro", "Aura A40", "Aura A60 Pro", "Unknown soundbar"):
         assert not p.writable_features_for_model(model, list(c.Feature))
