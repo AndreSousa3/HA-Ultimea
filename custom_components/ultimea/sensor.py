@@ -13,7 +13,7 @@ from .const import ABILITY_FIELD_NAMES, ABILITY_INTEGER_FIELDS, Feature, SoundMo
 from .entity import UltimeaEntity
 from .eq_style import identify_style_preset
 from .protocol import EQ_FREQUENCIES_HZ, EQ_STYLE_PROFILE
-from .profiles import profile_for_model, source_name_for_model, writable_features_for_model
+from .profiles import X40_PROFILE, X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX, profile_for_model, source_name_for_model, writable_features_for_model
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
@@ -59,6 +59,9 @@ class UltimeaCapabilitiesSensor(UltimeaEntity, SensorEntity):
             ),
             "model_profile": profile_for_model(self.device.identity.model).key,
         }
+        if profile_for_model(self.device.identity.model) is X40_PROFILE:
+            attrs["experimental_volume_step_available"] = self.device.x40_volume_step_available
+            attrs["experimental_volume_step_range"] = [X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX]
         for index, value in enumerate(raw):
             if index >= len(ABILITY_FIELD_NAMES):
                 break

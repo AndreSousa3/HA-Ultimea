@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.18b2
+
+- **Skywave F40 (#47):** Previous Track is now available on Bluetooth input. The labelled V125 capture contains six `02:17 04` requests followed by accepted AVRCP Backward press/release pairs. Like Next, the command is sent only once after confirming the input, without guessing playback state or retrying skips. Thanks to @rpi4aosp14-create for also confirming all five audio sliders in Home Assistant.
+- **Skywave X40 (#54):** use @TeddyZee's owner-confirmed V18 read/push mappings for eARC, HDMI IN, Optical, USB, Bluetooth and all six modes, including Standard (04, not Sport). Unknown codes no longer show stale input/mode labels. Retain the nine confirmed readable paths.
+- **X40 experimental relative volume:** allow one-step changes only within the tested raw range 9–11 on a live, powered-on V18 common-v1 connection, with fresh power/volume and same-session readback. No absolute setter, automatic retry or assumed maximum. Other candidate setters remain read-only pending exact direct write/read evidence (in particular mute direction and power). Thanks to @TeddyZee for sharing the labelled fixture, fork and live volume trials.
+- Added sanitized capture/remote evidence, playback and volume-trial regression tests, and protocol documentation.
+
 ## 2026.12.18b1
 
 ### Added

@@ -179,7 +179,7 @@ def test_followup_v125_replay(code):
 
 
 @pytest.mark.parametrize("model,source,action", [
-    ("Poseidon D80 Boom", 2, 1), ("Skywave F40", 4, 1), ("Skywave F40", 2, 4)
+    ("Poseidon D80 Boom", 2, 1), ("Skywave F40", 4, 1), ("Skywave F40", 2, 5), ("Skywave F40", 4, 4), ("Skywave X40", 2, 4)
 ])
 def test_playback_rejects_unproven_combinations(code, model, source, action):
     dev, peer = device_with_peer(code, model=model)

@@ -47,7 +47,7 @@ def test_d50_only_verified_writes_and_sources():
     assert p.decode_source_value(model, 5, info=False) is None
     assert p.source_value_for_model(model, c.Source.HDMI) is None
     assert p.source_name_for_model(model, c.Source.EARC) == "ARC"
-    assert tuple(p.sound_modes_for_model(model)) == tuple(c.SoundMode)
+    assert tuple(p.sound_modes_for_model(model)) == tuple(c.SOUND_MODE_TO_VALUE)
     assert p.sound_mode_value_for_model(model, c.SoundMode.CUSTOM) == 7
     assert p.sound_mode_value_for_model(model, c.SoundMode.STYLE) == 8
 

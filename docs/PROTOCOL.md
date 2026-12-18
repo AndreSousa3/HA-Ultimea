@@ -318,7 +318,9 @@ The [second V125 capture and owner report](https://github.com/Chreece/HA-Ultimea
 | Bluetooth Play / Pause | `02:17 01` / `02:17 02` | AVRCP 44 / 46, then `02:17 02 01` / `02:17 02 02` |
 | Bluetooth Next | `02:17 03` | AVRCP 4B twice across two distinct requests. No BLE acknowledgement or retry. |
 
-The [December 15 retest](https://github.com/Chreece/HA-Ultimea/issues/47#issuecomment-7744083061) confirms Play, Pause and Next in Home Assistant. No wake, previous track or USB playback verification. The three signed values in 02:18 and individual 02:19 and 02:1A writes were echoed. The owner subsequently confirmed the precise action order Bass → Midrange → Treble → Surround → Up-firing (issue #47). All five sliders are now exposed in the beta. Previous Track remains disabled: the previous request had no verified Bluetooth playback response. The sanitized `skywave_f40_followup.json` fixture retains the numeric frames.
+The [December 15 retest](https://github.com/Chreece/HA-Ultimea/issues/47#issuecomment-7744083061) confirms Play, Pause and Next in Home Assistant. At that stage BLE wake, Previous Track and USB playback were unverified. The three signed values in 02:18 and individual 02:19 and 02:1A writes were echoed. The owner subsequently confirmed the precise action order Bass → Midrange → Treble → Surround → Up-firing (issue #47). All five sliders are now exposed in the beta. The sanitized `skywave_f40_followup.json` fixture retains the numeric frames.
+
+The [December 18 hardware report and labelled capture](https://github.com/Chreece/HA-Ultimea/issues/47#issuecomment-7838179057) confirmed all five sliders in Home Assistant and supplied two rounds of Previous/Play-Pause/Next actions. The capture identifies V125 and Bluetooth input (`01:06 02`). Six `02:17 04` requests each cause AVRCP Backward (operation 4C press, CC release) and matching phone responses. The bar sends no BLE acknowledgement for Previous, just like Next. Send exactly once only after a fresh Bluetooth source read on the same connection; never retry the skip or infer the playing state from it. Expose Home Assistant Previous Track only for F40 on Bluetooth. USB playback and BLE wake remain unverified. Sanitized numeric BLE and AVRCP frames: `tests/fixtures/skywave_f40_v125_previous_track.json`.
 
 ## Shared signed audio levels (F40, M100, M20 Pro)
 
@@ -334,7 +336,32 @@ The integration validates metadata, length, range and quantization. It reads cur
 
 ## Skywave X40 (issue #54)
 
-The [V18 diagnostic](https://github.com/Chreece/HA-Ultimea/issues/54) identifies common transport, protocol v1, successful read-only state: on, volume 11, unmuted, Movie, raw source 16. A separate read-only profile retains the confirmed read paths and displays observed status entities. The INFO value 10 hex is provisionally labelled eARC, consistent with the common-v1 M100/M60 mapping; the owner is asked to confirm the actual selected input. No F40 or D80 write mapping is inherited. Observed input/mode sensors include raw codes to help identify the remaining states.
+The [V18 diagnostic](https://github.com/Chreece/HA-Ultimea/issues/54) identifies common transport, protocol v1, successful read-only state: on, volume 11, unmuted, Movie, raw source 16. A dedicated profile retains the confirmed reads and displayed status entities; the owner also reported brightness, screen timeout, prompt sound and standby reads.
+
+The [December 18 labelled remote observations](https://github.com/Chreece/HA-Ultimea/issues/54#issuecomment-7835391014) and [TeddyZee's fork](https://github.com/TeddyZee/HA-Ultimea/commit/0b687de69a448d5b5c2ed5393592d2c68c07b103) confirm the following **read/push** mappings. Thanks to TeddyZee for providing upstream-compatible evidence and experimental code.
+
+| Observed input (INFO 01:06 / CONTROL push 02:02) | Code |
+| --- | --- |
+| eARC/ARC | 10 |
+| HDMI IN | 05 |
+| Optical | 01 |
+| USB | 04 |
+| Bluetooth | 02 |
+
+| Observed mode (INFO 01:08 / CONTROL push 02:04) | Code |
+| --- | --- |
+| Cinema/Movie | 01 |
+| Music | 02 |
+| Voice | 03 |
+| Standard | 04 |
+| Night | 05 |
+| Game | 06 |
+
+These codes are hexadecimal. Crucially, X40 mode 04 means Standard, not Sport. Unknown input/mode codes clear the decoded value rather than preserving a stale label. The generic maps on other models are unchanged. The source and mode maps are deliberately separate from writable maps. Remote mute notifications use 00 for muted, 01 for unmuted; the fork's candidate SET direction is ambiguous. Power state was observed but no outgoing app power command was captured. Do not enable these setters from notifications alone.
+
+**Bounded volume trial:** the owner reports live-test one-step direct BLE volume changes using 02:03 with INFO 01:07 and labelled raw values 9, 10, 11. Upstream exposes only volume up/down on exact X40 V18, common 8D11/8D22, protocol v1, with a live powered-on session. Read power and actual volume before writing; allow one step only within 9–11 (not a measured hardware maximum). Send once, then require a fresh exact INFO result on the same session, even if an echo arrives. Do not reconnect to write, retry, expose a percentage setter or adopt the fork's unmeasured 100 ceiling. The capability sensor exposes the experimental availability and bounds separately from verified writable features. With no explicit maximum, report raw volume and leave normalized volume unknown. Use a persistent BLE connection for this trial; further owner confirmation is requested.
+
+Input, mode, mute, power, EQ, tone, X-Upmix and speaker-level writes remain disabled until labelled direct SET/readback evidence is available on X40. The remote-cycle fixture in `tests/fixtures/skywave_x40_v18_remote_cycle.json` is derived from TeddyZee's labelled observations, not an outgoing app capture.
 
 ## Runtime synchronization
 

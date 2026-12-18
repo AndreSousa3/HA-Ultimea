@@ -1,0 +1,38 @@
+{
+  "model": "Skywave X40",
+  "firmware": "V18",
+  "issue": 54,
+  "comment": 7835391014,
+  "contributor": "TeddyZee",
+  "source_commit": "0b687de69a448d5b5c2ed5393592d2c68c07b103",
+  "evidence": "Owner-labelled physical remote notifications; power state transitions observed in HA. No official-app SET capture. Relative one-step BLE volume tested; 9\u201311 are the observed trial values, not the maximum.",
+  "observed_sources": {
+    "16": "earc",
+    "5": "hdmi",
+    "1": "optical",
+    "4": "usb",
+    "2": "bluetooth"
+  },
+  "observed_modes": {
+    "2": "music",
+    "3": "voice",
+    "6": "game",
+    "5": "night",
+    "4": "standard",
+    "1": "movie"
+  },
+  "observed_volume": [
+    9,
+    10,
+    11
+  ],
+  "remote_mute": {
+    "0": true,
+    "1": false
+  },
+  "power_state_cycle": [
+    "on",
+    "off",
+    "on"
+  ]
+}

@@ -306,6 +306,8 @@ class UltimeaModelProfile:
     wire_features: Mapping[Feature, FeatureWireSpec] = field(default_factory=dict)
     source_control_values: Mapping[Source, int] = field(default_factory=dict)
     source_info_values: Mapping[int, Source] = field(default_factory=dict)
+    # Unsolicited CONTROL notifications can be confirmed without a SET mapping.
+    source_push_values: Mapping[int, Source] = field(default_factory=dict)
     source_names: Mapping[Source, str] = field(default_factory=dict)
     sound_mode_values: Mapping[SoundMode, int] = field(default_factory=dict)
     sound_mode_read_values: Mapping[int, SoundMode] = field(default_factory=dict)
@@ -372,6 +374,8 @@ class UltimeaModelProfile:
         """Return the profile's explicitly mapped sound-mode wire value."""
         if self.sound_mode_values:
             return self.sound_mode_values.get(mode)
+        if self.sound_mode_read_values:
+            return None  # Explicit read-only mode mapping.
         return SOUND_MODE_TO_VALUE.get(mode)
 
     def decode_sound_mode(self, value: int) -> SoundMode | None:
@@ -537,17 +541,35 @@ M20_PRO_PROFILE = UltimeaModelProfile(
     power_off_disconnect_fallback=False,
 )
 
-# Issue #54: the X40 is a separate model. INFO source 10 uses the eARC
-# convention on the common-v1 family; reporter confirmation is requested.
+# Issue #54: TeddyZee's labelled V18 remote notifications. Read and
+# push maps do not authorize corresponding SETs. In particular 04 is
+# Standard, not Sport, and 05 is HDMI IN.
+X40_OBSERVED_SOURCES = {
+    0x10: Source.EARC, 0x05: Source.HDMI, 0x01: Source.OPTICAL,
+    0x04: Source.USB, 0x02: Source.BLUETOOTH,
+}
+X40_OBSERVED_MODES = {
+    1: SoundMode.MOVIE, 2: SoundMode.MUSIC, 3: SoundMode.VOICE,
+    4: SoundMode.STANDARD, 5: SoundMode.NIGHT, 6: SoundMode.GAME,
+}
+# Only the one-step relative volume trial has been live-tested. These bounds
+# are the observed trial range, NOT the soundbar's maximum volume.
+X40_VOLUME_TRIAL_MIN = 9
+X40_VOLUME_TRIAL_MAX = 11
 X40_PROFILE = UltimeaModelProfile(
     key="skywave_x40",
     verified=False,
     confirmed_read_features=frozenset({
         Feature.VOLUME, Feature.POWER, Feature.MUTE, Feature.SOUND_MODE, Feature.SOURCE,
+        Feature.BRIGHTNESS, Feature.SCREEN_TIMEOUT, Feature.PROMPT_SOUND, Feature.AUTO_STANDBY,
     }),
-    source_info_values={0x10: Source.EARC},
+    source_info_values=X40_OBSERVED_SOURCES,
+    source_push_values=X40_OBSERVED_SOURCES,
+    source_names={Source.HDMI: "HDMI IN"},
+    sound_mode_read_values=X40_OBSERVED_MODES,
     observed_state_sensors=True,
     power_on_supported=False,
+    power_off_disconnect_fallback=False,
 )
 
 # Issue #47, V125. The F40 echoes the eARC write (10) then reports 00.
@@ -648,6 +670,8 @@ def decode_source_value(
         if profile.source_info_values:
             return profile.decode_info_source(value)
         return INFO_VALUE_TO_SOURCE.get(value)
+    if profile.source_push_values:
+        return profile.source_push_values.get(value)
     if profile is F40_PROFILE and value == 0:
         return Source.EARC
     if profile.source_control_values:
@@ -690,7 +714,9 @@ def sound_modes_for_model(model: str | None) -> tuple[SoundMode, ...]:
     profile = profile_for_model(model)
     if profile.sound_mode_values:
         return tuple(profile.sound_mode_values)
-    return tuple(mode for mode in SoundMode if mode not in (SoundMode.CUSTOM, SoundMode.STYLE))
+    if profile.sound_mode_read_values:
+        return ()
+    return tuple(mode for mode in SOUND_MODE_TO_VALUE if mode not in (SoundMode.CUSTOM, SoundMode.STYLE))
 
 
 def can_write_feature(

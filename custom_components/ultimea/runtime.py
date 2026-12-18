@@ -16,6 +16,7 @@ from .const import (
     CMD_SOUND_MODE,
     CMD_POWER,
     CMD_SOURCE,
+    CMD_VOLUME,
     F40_CMD_PLAYBACK,
     Source,
     CMD_XUPMIX,
@@ -39,7 +40,11 @@ from .const import (
     TRANSPORT_COMMON,
 )
 from .device import UltimeaCommandError, UltimeaDevice as BaseUltimeaDevice, UltimeaError
-from .profiles import F40_PROFILE, LEVEL_CHANNELS, LEVEL_LIMITS, LEVEL_WIRE_FEATURES, can_write_feature, decode_sound_mode_value, decode_source_value, profile_for_model
+from .profiles import (
+    F40_PROFILE, X40_PROFILE, X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX,
+    LEVEL_CHANNELS, LEVEL_LIMITS, LEVEL_WIRE_FEATURES, can_write_feature,
+    decode_sound_mode_value, decode_source_value, profile_for_model,
+)
 from .eq_style import build_style_payload, parse_d80_profile
 from .protocol import (
     EQ_CUSTOM_PROFILE,
@@ -68,6 +73,7 @@ class UltimeaDevice(BaseUltimeaDevice):
         self._safe_code_lock = asyncio.Lock()
         self._session_generation = 0
         self._input_lock = asyncio.Lock()
+        self._x40_volume_lock = asyncio.Lock()
         self._profile_reply_expected: int | None = None
         self._runtime_ready = False
         self._observed_poll_task: asyncio.Task[None] | None = None
@@ -427,22 +433,25 @@ class UltimeaDevice(BaseUltimeaDevice):
     async def async_bluetooth_playback(self, action: int) -> None:
         """F40 only. Recheck the input after reconnect before forwarding a key."""
         async with self._input_lock:
-            if action not in (1, 2, 3) or not self.bluetooth_playback_available:
+            if action not in (1, 2, 3, 4) or not self.bluetooth_playback_available:
                 raise UltimeaCommandError("Playback requires Skywave F40 Bluetooth input")
             with self._connection_activity():
                 if await self.async_query(GROUP_INFO, INFO_SOURCE) != b"\x02":
                     raise UltimeaCommandError("Bluetooth input is no longer active")
                 data = bytes([action])
-                if action != 3:
+                if action in (1, 2):
                     await self._async_request(
                         GROUP_CONTROL, F40_CMD_PLAYBACK, data,
                         expected_data=b"\x02" + data, timeout=3.0,
                     )
                     return
-                # Next sends AVRCP Forward but no BLE status. Never retry a skip.
+                # Next/Previous send AVRCP Forward/Backward without BLE status.
+                # Never retry a skip or change the cached playing state.
+                client = self._client
+                generation = self._session_generation
                 async with self._command_lock:
-                    client = self._client
                     if not (self.connected and self._safe_code_authenticated
+                            and self._client is client and self._session_generation == generation
                             and self._write_uuid and self.bluetooth_playback_available):
                         raise UltimeaCommandError("Bluetooth session changed")
                     try:
@@ -452,6 +461,69 @@ class UltimeaDevice(BaseUltimeaDevice):
                         )
                     except Exception as err:
                         raise UltimeaCommandError(str(err)) from err
+
+    @property
+    def x40_volume_step_available(self) -> bool:
+        """Only the live V18/common-v1 relative volume trial is authorized."""
+        return (
+            profile_for_model(self.identity.model) is X40_PROFILE
+            and self.identity.firmware == "V18"
+            and self.identity.protocol_version == 1
+            and self.transport == TRANSPORT_COMMON
+            and self.connected
+            and self.state.power is True
+            and self.supports(Feature.VOLUME)
+            and not self._stopping
+        )
+
+    async def async_x40_adjust_volume(self, delta: int) -> None:
+        """One relative step within the tested range; never reconnect to write."""
+        async with self._x40_volume_lock:
+            if delta not in (-1, 1) or not self.x40_volume_step_available:
+                raise UltimeaCommandError("X40 volume trial requires a live powered-on V18 connection")
+            client = self._client
+            generation = self._session_generation
+
+            def same_session() -> bool:
+                return (
+                    self.x40_volume_step_available and self._client is client
+                    and self._session_generation == generation
+                )
+
+            with self._connection_activity():
+                # Do not infer the raw level from a normalized percentage or
+                # stale cache. Even the on/off state must be freshly confirmed.
+                if await self.async_query(GROUP_INFO, INFO_POWER) != b"\x01" or not same_session():
+                    raise UltimeaCommandError("X40 is no longer powered on in this session")
+                current = await self.async_query(GROUP_INFO, INFO_VOLUME)
+                if (not same_session() or len(current) != 1
+                        or not X40_VOLUME_TRIAL_MIN <= current[0] <= X40_VOLUME_TRIAL_MAX):
+                    raise UltimeaCommandError("X40 volume trial requires fresh raw volume 9–11")
+                target = current[0] + delta
+                if not X40_VOLUME_TRIAL_MIN <= target <= X40_VOLUME_TRIAL_MAX:
+                    raise UltimeaCommandError("X40 volume step would exceed the tested raw range 9–11")
+                async with self._command_lock:
+                    if (not same_session() or not self._safe_code_authenticated
+                            or self._write_uuid is None or self.state.raw_volume != current[0]):
+                        raise UltimeaCommandError("X40 Bluetooth session or volume changed")
+                    # An ordinary request may reconnect while waiting for the
+                    # command lock. Send once directly on the checked client.
+                    try:
+                        await client.write_gatt_char(
+                            self._write_uuid,
+                            build_command(GROUP_CONTROL, CMD_VOLUME, bytes([target])),
+                            response=False,
+                        )
+                    except Exception as err:
+                        raise UltimeaCommandError(str(err)) from err
+                # An echo is not independent confirmation, and a missing
+                # echo never authorizes a retry.
+                await asyncio.sleep(0.15)
+                if not same_session():
+                    raise UltimeaCommandError("X40 Bluetooth session changed during volume trial")
+                actual = await self.async_query(GROUP_INFO, INFO_VOLUME)
+                if not same_session() or actual != bytes([target]):
+                    raise UltimeaCommandError("X40 volume trial was not confirmed by fresh readback")
 
     @staticmethod
     def _decode_audio_levels(feature: Feature, data: bytes, *, info: bool) -> tuple[int, ...] | None:
@@ -531,6 +603,7 @@ class UltimeaDevice(BaseUltimeaDevice):
                     self.state.bluetooth_playing = frame.data[1] == 1
                     return True
                 return False
+        if profile_for_model(self.identity.model) in (F40_PROFILE, X40_PROFILE):
             if frame.command == CMD_SOURCE and len(frame.data) == 1:
                 self.state.raw_source = frame.data[0]
                 self.state.source = decode_source_value(self.identity.model, frame.data[0], info=False)
