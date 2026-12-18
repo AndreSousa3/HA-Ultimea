@@ -153,6 +153,7 @@ class SoundMode(StrEnum):
     MUSIC = "music"
     VOICE = "voice"
     SPORT = "sport"
+    STANDARD = "standard"  # X40-specific; not a generic wire mode.
     NIGHT = "night"
     GAME = "game"
     CUSTOM = "custom"

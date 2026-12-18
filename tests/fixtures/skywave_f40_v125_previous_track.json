@@ -1,0 +1,609 @@
+{
+  "model": "Skywave F40",
+  "firmware": "V125",
+  "issue": 47,
+  "comment": 7838179057,
+  "description": "Sanitized Bluetooth input, firmware and two labelled playback cycles. BLE numeric frames and AVRCP pass-through PDUs only; no addresses, serials, authentication or media metadata.",
+  "events": [
+    {
+      "at": 0.687,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa00000106b1"
+    },
+    {
+      "at": 0.766,
+      "transport": "ble",
+      "direction": "bar_to_host",
+      "hex": "bb0100010602b3"
+    },
+    {
+      "at": 1.229,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa00000105b0"
+    },
+    {
+      "at": 1.306,
+      "transport": "ble",
+      "direction": "bar_to_host",
+      "hex": "bb020001057d002d"
+    },
+    {
+      "at": 138.138,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021704c7"
+    },
+    {
+      "at": 138.418,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "a0110e00487c4c00"
+    },
+    {
+      "at": 138.421,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "a2110e09487c4c00"
+    },
+    {
+      "at": 138.47,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "b0110e00487ccc00"
+    },
+    {
+      "at": 138.472,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "b2110e09487ccc00"
+    },
+    {
+      "at": 143.171,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021704c7"
+    },
+    {
+      "at": 143.285,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "c0110e00487c4c00"
+    },
+    {
+      "at": 143.287,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "c2110e09487c4c00"
+    },
+    {
+      "at": 143.337,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "d0110e00487ccc00"
+    },
+    {
+      "at": 143.34,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "d2110e09487ccc00"
+    },
+    {
+      "at": 146.812,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021704c7"
+    },
+    {
+      "at": 146.917,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "e0110e00487c4c00"
+    },
+    {
+      "at": 146.919,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "e2110e09487c4c00"
+    },
+    {
+      "at": 146.966,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "f0110e00487ccc00"
+    },
+    {
+      "at": 146.968,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "f2110e09487ccc00"
+    },
+    {
+      "at": 150.083,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021702c5"
+    },
+    {
+      "at": 150.132,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "00110e00487c4600"
+    },
+    {
+      "at": 150.135,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "02110e09487c4600"
+    },
+    {
+      "at": 150.177,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "10110e00487cc600"
+    },
+    {
+      "at": 150.182,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "12110e09487cc600"
+    },
+    {
+      "at": 150.777,
+      "transport": "ble",
+      "direction": "bar_to_host",
+      "hex": "bb020002170202c7"
+    },
+    {
+      "at": 153.096,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021701c4"
+    },
+    {
+      "at": 153.135,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "20110e00487c4400"
+    },
+    {
+      "at": 153.137,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "22110e09487c4400"
+    },
+    {
+      "at": 153.188,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "30110e00487cc400"
+    },
+    {
+      "at": 153.192,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "32110e09487cc400"
+    },
+    {
+      "at": 153.784,
+      "transport": "ble",
+      "direction": "bar_to_host",
+      "hex": "bb020002170201c6"
+    },
+    {
+      "at": 156.651,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021702c5"
+    },
+    {
+      "at": 156.917,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "40110e00487c4600"
+    },
+    {
+      "at": 156.92,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "42110e09487c4600"
+    },
+    {
+      "at": 156.97,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "50110e00487cc600"
+    },
+    {
+      "at": 156.973,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "52110e09487cc600"
+    },
+    {
+      "at": 157.279,
+      "transport": "ble",
+      "direction": "bar_to_host",
+      "hex": "bb020002170202c7"
+    },
+    {
+      "at": 159.206,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021703c6"
+    },
+    {
+      "at": 159.27,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "60110e00487c4b00"
+    },
+    {
+      "at": 159.273,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "62110e09487c4b00"
+    },
+    {
+      "at": 159.315,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "70110e00487ccb00"
+    },
+    {
+      "at": 159.317,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "72110e09487ccb00"
+    },
+    {
+      "at": 161.821,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021703c6"
+    },
+    {
+      "at": 161.855,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "80110e00487c4b00"
+    },
+    {
+      "at": 161.858,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "82110e09487c4b00"
+    },
+    {
+      "at": 161.913,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "90110e00487ccb00"
+    },
+    {
+      "at": 161.916,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "92110e09487ccb00"
+    },
+    {
+      "at": 164.506,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021703c6"
+    },
+    {
+      "at": 164.917,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "a0110e00487c4b00"
+    },
+    {
+      "at": 164.92,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "a2110e09487c4b00"
+    },
+    {
+      "at": 164.966,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "b0110e00487ccb00"
+    },
+    {
+      "at": 164.968,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "b2110e09487ccb00"
+    },
+    {
+      "at": 197.183,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021704c7"
+    },
+    {
+      "at": 197.357,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "c0110e00487c4c00"
+    },
+    {
+      "at": 197.36,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "c2110e09487c4c00"
+    },
+    {
+      "at": 197.407,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "d0110e00487ccc00"
+    },
+    {
+      "at": 197.409,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "d2110e09487ccc00"
+    },
+    {
+      "at": 201.855,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021704c7"
+    },
+    {
+      "at": 201.908,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "e0110e00487c4c00"
+    },
+    {
+      "at": 201.911,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "e2110e09487c4c00"
+    },
+    {
+      "at": 201.996,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "f0110e00487ccc00"
+    },
+    {
+      "at": 201.998,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "f2110e09487ccc00"
+    },
+    {
+      "at": 205.241,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021704c7"
+    },
+    {
+      "at": 205.407,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "00110e00487c4c00"
+    },
+    {
+      "at": 205.41,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "02110e09487c4c00"
+    },
+    {
+      "at": 205.459,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "10110e00487ccc00"
+    },
+    {
+      "at": 205.462,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "12110e09487ccc00"
+    },
+    {
+      "at": 209.017,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021701c4"
+    },
+    {
+      "at": 209.076,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "20110e00487c4400"
+    },
+    {
+      "at": 209.079,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "22110e09487c4400"
+    },
+    {
+      "at": 209.144,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "30110e00487cc400"
+    },
+    {
+      "at": 209.147,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "32110e09487cc400"
+    },
+    {
+      "at": 209.816,
+      "transport": "ble",
+      "direction": "bar_to_host",
+      "hex": "bb020002170201c6"
+    },
+    {
+      "at": 214.072,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021702c5"
+    },
+    {
+      "at": 214.407,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "40110e00487c4600"
+    },
+    {
+      "at": 214.409,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "42110e09487c4600"
+    },
+    {
+      "at": 214.452,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "50110e00487cc600"
+    },
+    {
+      "at": 214.454,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "52110e09487cc600"
+    },
+    {
+      "at": 214.774,
+      "transport": "ble",
+      "direction": "bar_to_host",
+      "hex": "bb020002170202c7"
+    },
+    {
+      "at": 217.456,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021701c4"
+    },
+    {
+      "at": 217.487,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "60110e00487c4400"
+    },
+    {
+      "at": 217.49,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "62110e09487c4400"
+    },
+    {
+      "at": 217.543,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "70110e00487cc400"
+    },
+    {
+      "at": 217.547,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "72110e09487cc400"
+    },
+    {
+      "at": 218.283,
+      "transport": "ble",
+      "direction": "bar_to_host",
+      "hex": "bb020002170201c6"
+    },
+    {
+      "at": 220.071,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021703c6"
+    },
+    {
+      "at": 220.096,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "80110e00487c4b00"
+    },
+    {
+      "at": 220.098,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "82110e09487c4b00"
+    },
+    {
+      "at": 220.175,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "90110e00487ccb00"
+    },
+    {
+      "at": 220.178,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "92110e09487ccb00"
+    },
+    {
+      "at": 223.598,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021703c6"
+    },
+    {
+      "at": 223.907,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "a0110e00487c4b00"
+    },
+    {
+      "at": 223.91,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "a2110e09487c4b00"
+    },
+    {
+      "at": 223.961,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "b0110e00487ccb00"
+    },
+    {
+      "at": 223.963,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "b2110e09487ccb00"
+    },
+    {
+      "at": 226.001,
+      "transport": "ble",
+      "direction": "host_to_bar",
+      "hex": "aa0100021703c6"
+    },
+    {
+      "at": 226.078,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "c0110e00487c4b00"
+    },
+    {
+      "at": 226.081,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "c2110e09487c4b00"
+    },
+    {
+      "at": 226.126,
+      "transport": "avrcp",
+      "direction": "bar_to_host",
+      "hex": "d0110e00487ccb00"
+    },
+    {
+      "at": 226.128,
+      "transport": "avrcp",
+      "direction": "host_to_bar",
+      "hex": "d2110e09487ccb00"
+    }
+  ]
+}

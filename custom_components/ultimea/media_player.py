@@ -21,6 +21,8 @@ from .device import UltimeaError
 from .entity import UltimeaEntity
 from .eq_style import identify_style_preset
 from .profiles import (
+    X40_PROFILE,
+    profile_for_model,
     can_turn_on,
     can_write_feature,
     source_for_name_for_model,
@@ -43,6 +45,7 @@ SOUND_MODE_NAMES = {
     SoundMode.MUSIC: "Music",
     SoundMode.VOICE: "Voice",
     SoundMode.SPORT: "Sport",
+    SoundMode.STANDARD: "Standard",
     SoundMode.NIGHT: "Night",
     SoundMode.GAME: "Game",
     SoundMode.CUSTOM: "Custom EQ",
@@ -71,6 +74,7 @@ EQ_BADGES = {
     SoundMode.MUSIC: "MUS",
     SoundMode.VOICE: "VOX",
     SoundMode.SPORT: "SPT",
+    SoundMode.STANDARD: "STD",
     SoundMode.NIGHT: "NGT",
     SoundMode.GAME: "GAME",
     SoundMode.CUSTOM: "EQ",
@@ -81,6 +85,7 @@ EQ_ACCENTS = {
     SoundMode.MUSIC: "#7e57c2",
     SoundMode.VOICE: "#26c6da",
     SoundMode.SPORT: "#66bb6a",
+    SoundMode.STANDARD: "#78909c",
     SoundMode.NIGHT: "#5c6bc0",
     SoundMode.GAME: "#ffa726",
     SoundMode.CUSTOM: "#00acc1",
@@ -157,6 +162,8 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
             features |= MediaPlayerEntityFeature.TURN_ON
         if self._can_write(Feature.VOLUME):
             features |= MediaPlayerEntityFeature.VOLUME_SET | MediaPlayerEntityFeature.VOLUME_STEP
+        elif self.device.x40_volume_step_available:
+            features |= MediaPlayerEntityFeature.VOLUME_STEP
         if self._can_write(Feature.MUTE):
             features |= MediaPlayerEntityFeature.VOLUME_MUTE
         if self._can_write(Feature.SOURCE):
@@ -165,7 +172,7 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
             features |= MediaPlayerEntityFeature.SELECT_SOUND_MODE
         if self.device.bluetooth_playback_available:
             features |= (MediaPlayerEntityFeature.PLAY | MediaPlayerEntityFeature.PAUSE
-                         | MediaPlayerEntityFeature.NEXT_TRACK)
+                         | MediaPlayerEntityFeature.NEXT_TRACK | MediaPlayerEntityFeature.PREVIOUS_TRACK)
         return features
 
     @property
@@ -219,6 +226,10 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
     @property
     def volume_level(self) -> float | None:
         raw = self.device.state.raw_volume
+        if profile_for_model(self.device.identity.model) is X40_PROFILE and self._configured_volume_max is None:
+            # The maximum is not known. Preserve the observed raw volume
+            # sensor rather than implying it is a measured percentage.
+            return None
         return None if raw is None else max(0.0, min(1.0, raw / self._volume_max))
 
     @property
@@ -275,6 +286,9 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
     async def async_media_next_track(self) -> None:
         await self._run(self.device.async_bluetooth_playback(3))
 
+    async def async_media_previous_track(self) -> None:
+        await self._run(self.device.async_bluetooth_playback(4))
+
     async def async_turn_on(self) -> None:
         await self._run(self.device.async_set_power(True))
 
@@ -289,6 +303,9 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
         )
 
     async def async_volume_up(self) -> None:
+        if profile_for_model(self.device.identity.model) is X40_PROFILE:
+            await self._run(self.device.async_x40_adjust_volume(1))
+            return
         raw = self.device.state.raw_volume
         if raw is None:
             raw = await self.device.async_refresh_volume()
@@ -298,6 +315,9 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
             await self._run(self.device.async_set_volume(raw + 1))
 
     async def async_volume_down(self) -> None:
+        if profile_for_model(self.device.identity.model) is X40_PROFILE:
+            await self._run(self.device.async_x40_adjust_volume(-1))
+            return
         raw = self.device.state.raw_volume
         if raw is None:
             raw = await self.device.async_refresh_volume()
