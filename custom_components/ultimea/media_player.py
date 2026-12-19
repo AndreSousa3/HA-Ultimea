@@ -21,10 +21,9 @@ from .device import UltimeaError
 from .entity import UltimeaEntity
 from .eq_style import identify_style_preset
 from .profiles import (
-    X40_PROFILE,
+    APOLLO_S40_PRO_PROFILE, APOLLO_VOLUME_CEILING, X40_PROFILE,
     profile_for_model,
     can_turn_on,
-    can_write_feature,
     source_for_name_for_model,
     source_name_for_model,
     source_options_for_model,
@@ -144,24 +143,24 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
     def _volume_max(self) -> int:
         # Profile can be identified after entity setup (existing nickname entries).
         value = self._configured_volume_max
-        return max(1, value if value is not None else default_volume_max_for_model(self.device.identity.model))
+        maximum = max(1, value if value is not None else default_volume_max_for_model(self.device.identity.model))
+        if profile_for_model(self.device.identity.model) is APOLLO_S40_PRO_PROFILE:
+            maximum = min(maximum, APOLLO_VOLUME_CEILING)
+        return maximum
 
     def _can_write(self, feature: Feature) -> bool:
         if profile_for_model(self.device.identity.model) is X40_PROFILE:
             # VOLUME is special: only relative steps, never VOLUME_SET.
             return feature is not Feature.VOLUME and self.device.x40_live_control_available(feature)
-        return can_write_feature(
-            self.device.identity.model,
-            feature,
-            self.device.capabilities.features,
-        )
+        return self.device.control_feature_available(feature)
 
     @property
     def supported_features(self) -> MediaPlayerEntityFeature:
         features = MediaPlayerEntityFeature(0)
         if self._can_write(Feature.POWER):
             features |= MediaPlayerEntityFeature.TURN_OFF
-        if (can_turn_on(self.device.identity.model, self.device.capabilities.features)
+        if ((self._can_write(Feature.POWER)
+                and can_turn_on(self.device.identity.model, self.device.capabilities.features))
                 or self.device.x40_live_control_available(Feature.POWER)):
             features |= MediaPlayerEntityFeature.TURN_ON
         if self._can_write(Feature.VOLUME):
@@ -307,6 +306,9 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
         )
 
     async def async_volume_up(self) -> None:
+        if profile_for_model(self.device.identity.model) is APOLLO_S40_PRO_PROFILE:
+            await self._run(self.device.async_apollo_adjust_volume(1, self._volume_max))
+            return
         if profile_for_model(self.device.identity.model) is X40_PROFILE:
             await self._run(self.device.async_x40_adjust_volume(1))
             return
@@ -319,6 +321,9 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
             await self._run(self.device.async_set_volume(raw + 1))
 
     async def async_volume_down(self) -> None:
+        if profile_for_model(self.device.identity.model) is APOLLO_S40_PRO_PROFILE:
+            await self._run(self.device.async_apollo_adjust_volume(-1, self._volume_max))
+            return
         if profile_for_model(self.device.identity.model) is X40_PROFILE:
             await self._run(self.device.async_x40_adjust_volume(-1))
             return

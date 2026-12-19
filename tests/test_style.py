@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 import importlib.util
 import json
 from enum import IntFlag, StrEnum
@@ -48,7 +49,7 @@ def code(monkeypatch):
         async_ble_device_from_address=lambda *a, **k: object())
     module('homeassistant.config_entries', ConfigEntry=object)
     module('homeassistant.core', HomeAssistant=object, callback=lambda fn: fn)
-    module('homeassistant.const', EntityCategory=SimpleNamespace(DIAGNOSTIC='diagnostic'))
+    module('homeassistant.const', EntityCategory=SimpleNamespace(DIAGNOSTIC='diagnostic', CONFIG='config'))
     module('homeassistant.exceptions', HomeAssistantError=type('HomeAssistantError', (Exception,), {}))
     module('homeassistant.helpers')
     module('homeassistant.helpers.entity', Entity=Entity)
@@ -57,6 +58,18 @@ def code(monkeypatch):
     module('homeassistant.components.sensor', SensorEntity=type('SensorEntity', (Entity,), {}))
     module('homeassistant.components.binary_sensor', BinarySensorEntity=type('BinarySensorEntity', (Entity,), {}))
     module('homeassistant.components.button', ButtonEntity=type('ButtonEntity', (Entity,), {}))
+    @dataclass(frozen=True, kw_only=True)
+    class SelectDescription:
+        key: str
+        translation_key: str
+        entity_category: str
+        options: list[str]
+    class SelectEntity(Entity):
+        @property
+        def options(self):
+            return getattr(self, "_attr_options", self.entity_description.options)
+    module('homeassistant.components.select', SelectEntity=SelectEntity,
+           SelectEntityDescription=SelectDescription)
     module('homeassistant.components.number', NumberEntity=type('NumberEntity', (Entity,), {}),
            NumberMode=SimpleNamespace(SLIDER='slider'))
     module('homeassistant.components.media_player',
@@ -71,7 +84,7 @@ def code(monkeypatch):
     package.__path__ = [str(COMPONENT)]
     loaded = SimpleNamespace(bluetooth=bt)
     for name in ('const', 'protocol', 'eq_style', 'profiles', 'models', 'device', 'runtime',
-                 'entity', 'sensor', 'binary_sensor', 'button', 'media_player', 'number'):
+                 'entity', 'sensor', 'binary_sensor', 'button', 'media_player', 'number', 'select'):
         fullname = f'_ultimea_style_test.{name}'
         spec = importlib.util.spec_from_file_location(fullname, COMPONENT / f'{name}.py')
         mod = importlib.util.module_from_spec(spec)

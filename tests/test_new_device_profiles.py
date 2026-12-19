@@ -93,5 +93,5 @@ def test_m100_writes_are_limited_to_capture_backed_features():
     for mode in (c.SoundMode.CUSTOM, c.SoundMode.STYLE):
         assert p.sound_mode_value_for_model(model, mode) is None
     assert not p.can_turn_on(model, list(c.Feature))
-    for model in ("Skywave X40", "Apollo S40 Pro", "Aura A40", "Aura A60 Pro", "Unknown soundbar"):
+    for model in ("Skywave X40", "Aura A40", "Aura A60 Pro", "Unknown soundbar"):
         assert not p.writable_features_for_model(model, list(c.Feature))
