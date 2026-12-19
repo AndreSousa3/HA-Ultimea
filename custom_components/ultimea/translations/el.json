@@ -37,7 +37,7 @@
   },
   "entity": {
     "select": {
-      "display_brightness": {"name": "Φωτεινότητα οθόνης", "state": {"dim": "Πολύ χαμηλή", "low": "Χαμηλή", "medium": "Μεσαία", "normal": "Κανονική", "high": "Υψηλή"}},
+      "display_brightness": {"name": "Φωτεινότητα οθόνης", "state": {"dim": "Πολύ χαμηλή", "low": "Χαμηλή", "medium": "Μεσαία", "normal": "Κανονική", "high": "Υψηλή", "off": "Σβηστή"}},
       "screen_timeout": {"name": "Αυτόματο σβήσιμο οθόνης", "state": {"never": "Ποτέ", "5_seconds": "5 δευτερόλεπτα", "30_seconds": "30 δευτερόλεπτα", "60_seconds": "60 δευτερόλεπτα"}},
       "prompt_sound": {"name": "Ήχος επιβεβαίωσης", "state": {"none": "Κανένας", "low": "Χαμηλός", "medium": "Μεσαίος", "high": "Υψηλός"}},
       "auto_standby": {"name": "Αυτόματο standby", "state": {"never": "Ποτέ", "15_minutes": "15 λεπτά", "30_minutes": "30 λεπτά", "60_minutes": "60 λεπτά", "4_hours": "4 ώρες", "8_hours": "8 ώρες", "12_hours": "12 ώρες", "24_hours": "24 ώρες", "48_hours": "48 ώρες"}}

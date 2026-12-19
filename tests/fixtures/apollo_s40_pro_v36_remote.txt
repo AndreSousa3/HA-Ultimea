@@ -1,0 +1,35 @@
+# Candidate ULTIMEA numeric frames (relative times; no addresses or serial/name queries)
+# Review the report before sharing. Match app actions to these lines; a frame alone does not prove a feature.
+# Exported frames: 32; omitted valid frames: 9
++0.000s link=1 APP->BAR 01:01 aa 00 00 01 01 ac
++0.055s link=1 BAR->APP 01:01 bb 02 00 01 01 01 00 ad
++0.209s link=1 APP->BAR 00:00 aa 00 00 00 00 aa
++0.269s link=1 BAR->APP 00:00 bb 11 00 00 00 00 00 00 00 01 00 01 01 01 00 00 00 01 01 00 01 01 b2
++0.344s link=1 APP->BAR 02:09 aa 01 00 02 09 01 b6
++0.404s link=1 BAR->APP 02:09 bb 01 00 02 09 01 b6
++0.418s link=1 APP->BAR 01:0d aa 00 00 01 0d b8
++0.494s link=1 BAR->APP 01:0d bb 01 00 01 0d 01 b9
++0.631s link=1 APP->BAR 01:06 aa 00 00 01 06 b1
++0.663s link=1 BAR->APP 01:06 bb 01 00 01 06 02 b3
++0.669s link=1 APP->BAR 01:07 aa 00 00 01 07 b2
++0.730s link=1 BAR->APP 01:07 bb 01 00 01 07 05 b7
++0.741s link=1 APP->BAR 01:08 aa 00 00 01 08 b3
++0.798s link=1 BAR->APP 01:08 bb 01 00 01 08 02 b5
++0.811s link=1 APP->BAR 01:0e aa 00 00 01 0e b9
++0.854s link=1 BAR->APP 01:0e bb 01 00 01 0e 01 ba
++0.927s link=1 APP->BAR 01:05 aa 00 00 01 05 b0
++0.966s link=1 BAR->APP 01:05 bb 02 00 01 05 24 00 d4
++1.172s link=1 APP->BAR 01:05 aa 00 00 01 05 b0
++1.225s link=1 BAR->APP 01:05 bb 02 00 01 05 24 00 d4
++37.090s link=1 BAR->APP 02:03 bb 01 00 02 03 04 b3
++47.057s link=1 BAR->APP 02:03 bb 01 00 02 03 05 b4
++77.893s link=1 BAR->APP 02:04 bb 01 00 02 04 02 b2
++107.492s link=1 BAR->APP 02:0c bb 01 00 02 0c 03 bb
++117.595s link=1 BAR->APP 02:0c bb 01 00 02 0c 04 bc
++127.213s link=1 BAR->APP 02:0c bb 01 00 02 0c 05 bd
++127.370s link=1 BAR->APP 02:0c bb 01 00 02 0c 01 b9
++137.406s link=1 BAR->APP 02:0c bb 01 00 02 0c 02 ba
++147.441s link=1 BAR->APP 02:0c bb 01 00 02 0c 03 bb
++157.329s link=1 BAR->APP 02:0c bb 01 00 02 0c 04 bc
++167.488s link=1 BAR->APP 02:0c bb 01 00 02 0c 05 bd
++177.680s link=1 BAR->APP 02:0c bb 01 00 02 0c 01 b9

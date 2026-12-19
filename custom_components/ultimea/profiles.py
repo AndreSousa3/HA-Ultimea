@@ -502,16 +502,18 @@ A60_PRO_PROFILE = UltimeaModelProfile(
 )
 # Issue #45: V36, protocol v1, labelled official-app writes and exact echoes.
 # The reported slider reached raw 49; this is a conservative write ceiling,
-# not a measured physical maximum. Optical is read-confirmed, not SET-tested.
+# not a measured physical maximum.
 APOLLO_VOLUME_CEILING = 49
 # The app reads this ability block before each acknowledged wake.
 APOLLO_V36_WAKE_ABILITIES = bytes.fromhex("0000000001000101010000000101000101")
-APOLLO_BRIGHTNESS_VALUES = frozenset({0x02, 0x04})
+APOLLO_BRIGHTNESS_VALUES = frozenset(range(6))
 APOLLO_SOURCES = {source: SOURCE_TO_VALUE[source] for source in (
-    Source.BLUETOOTH, Source.AUX, Source.USB,
+    Source.OPTICAL, Source.BLUETOOTH, Source.AUX, Source.USB,
 )}
+# The Apollo app labels this input ARC and uses 00, not the general eARC SET 10.
+APOLLO_SOURCES[Source.EARC] = 0x00
 APOLLO_FEATURES = frozenset({
-    Feature.POWER, Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE, Feature.BRIGHTNESS,
+    Feature.POWER, Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE, Feature.BRIGHTNESS, Feature.MUTE,
 })
 APOLLO_CONTROL_VALUES = {
     Feature.POWER: frozenset({0, 1}),
@@ -519,6 +521,7 @@ APOLLO_CONTROL_VALUES = {
     Feature.SOURCE: frozenset(APOLLO_SOURCES.values()),
     Feature.SOUND_MODE: frozenset(STANDARD_MODES.values()),
     Feature.BRIGHTNESS: APOLLO_BRIGHTNESS_VALUES,
+    Feature.MUTE: frozenset({0, 1}),
 }
 APOLLO_S40_PRO_PROFILE = UltimeaModelProfile(
     key="apollo_s40_pro",
@@ -531,8 +534,9 @@ APOLLO_S40_PRO_PROFILE = UltimeaModelProfile(
     }),
     wire_features={f: D80_WIRE_FEATURES[f] for f in APOLLO_FEATURES},
     source_control_values=APOLLO_SOURCES,
-    source_info_values={0x01: Source.OPTICAL, **{v: k for k, v in APOLLO_SOURCES.items()}},
-    source_push_values={0x01: Source.OPTICAL, **{v: k for k, v in APOLLO_SOURCES.items()}},
+    source_info_values={v: k for k, v in APOLLO_SOURCES.items()},
+    source_push_values={v: k for k, v in APOLLO_SOURCES.items()},
+    source_names={Source.EARC: "ARC"},
     sound_mode_values=STANDARD_MODES,
     default_volume_max=APOLLO_VOLUME_CEILING,
     observed_state_sensors=True,
