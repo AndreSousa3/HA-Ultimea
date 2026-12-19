@@ -46,6 +46,29 @@ If no notification is visible, the soundbar might change its BLE advertising or 
 
 The current snoop extractor intentionally exports only selected numeric ATT frames, **not advertisements**. A scan result can therefore be useful even when its text report has zero frames. Advertising observations help identify state or availability, not a verified setter. If neither connected traffic nor advertisements change, report that too: the feature may be local/IR only or the capture may not have observed the relevant link.
 
+### C. Check Bluetooth audio playback commands and omitted frames
+
+If remote media keys work but the numeric report has no corresponding entries, do not repeat the entire test. Keep the original raw snoop log private and try these two offline checks first.
+
+1. **Check omitted ULTIMEA frames.** Download the current [extract-ultimea-snoop.py](../scripts/extract-ultimea-snoop.py) and run:
+
+   ```sh
+   python3 extract-ultimea-snoop.py btsnoop_hci.log --omitted-summary -o ultimea-remote-summary.txt
+   ```
+
+   On Windows use `py -3` if needed. The additional `# omitted` lines show only relative time, anonymous link number, direction, group/command and payload length. The excluded payloads (including identity and authentication bytes) stay private. In this mode time zero begins at the first valid frame, even if it is omitted. If a candidate appears near a button press, we can request a specific sanitized numeric payload, not the complete log.
+2. **Check Bluetooth Classic AVRCP for play/pause and track changes.** The Python extractor does not inspect that protocol. Open the original log locally in Wireshark and use display filter `btavrcp.passthrough.operation` (see [Wireshark's AVRCP fields](https://www.wireshark.org/docs/dfref/b/btavrcp.html)). The log must be from the Android device actually streaming Bluetooth audio to the soundbar; a separate tablet running the ULTIMEA app may not see this link. If the old recording is from the audio source, reuse it. Otherwise a short separate capture on the audio source, with Bluetooth music playing and the four labelled remote actions, is enough. Disconnect unrelated Bluetooth audio devices if practical and start logging before connecting to the bar so protocol channels can be decoded.
+3. For each matching AVRCP packet from the soundbar/audio-source link only, report relative time, direction (bar → audio source or audio source → bar), command/response, operation and press/release state. **No packet bytes, addresses, device names, song titles or original log.** If you have TShark and only the soundbar is involved in playback, the following optional export selects numeric fields only:
+
+   ```sh
+   tshark -r btsnoop_hci.log -Y "btavrcp.passthrough.operation" -T fields -E header=y -e frame.time_relative -e hci_h4.direction -e btavctp.cr -e btavrcp.ctype -e btavrcp.passthrough.operation -e btavrcp.passthrough.state > ultimea-avrcp.tsv
+   ```
+
+   Review and remove any unrelated rows before sharing. If HCI direction is not displayed, identify it locally and label it manually. No matches can mean a different audio source/link, an incomplete capture or no decoded AVRCP, not necessarily that the button does nothing.
+4. For BassMX, note the visible level before/after a single increase and decrease and whether the app changes too. If the app has a bass/EQ control on your specific firmware, capture one labelled change and its reverse separately. If the original capture has no useful omitted frames, a scan-only test (section B) is optional. Do not perform speculative writes or test maximum volume.
+
+AVRCP operations sent **from the soundbar to the audio source** are evidence of media control on that link. They do not prove that the soundbar accepts a BLE playback SET; only a labelled app write with an observed result or a confirmed safe direct SET can establish that. If the audio source is available as a separate media player in Home Assistant, you can control playback there now. USB playback needs separate evidence.
+
 ### Example action notes (illustrative, not captured values)
 
 | Approx. time | Action | Observable result |

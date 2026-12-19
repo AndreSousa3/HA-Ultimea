@@ -2,7 +2,8 @@
 """Extract candidate ULTIMEA numeric ATT frames from an Android H4 btsnoop log.
 
 Offline, standard library only. Does not connect to any device. Omits
-identity/name, authentication and unrelated traffic; review output before sharing.
+identity/name, authentication and unrelated traffic; optional omitted-frame
+metadata contains no payloads. Review output before sharing.
 """
 from __future__ import annotations
 
@@ -108,11 +109,12 @@ def numeric_payload(frame: bytes) -> bool:
     return False
 
 
-def extract(stream: BinaryIO) -> list[str]:
+def extract(stream: BinaryIO, *, omitted_summary: bool = False) -> list[str]:
     output: list[str] = []
     sessions: dict[int, int] = {}
     first: int | None = None
     omitted = 0
+    exported = 0
     for stamp, direction, handle, att in att_pdus(stream):
         if len(att) < 3:
             continue
@@ -124,22 +126,28 @@ def extract(stream: BinaryIO) -> list[str]:
         else:
             continue
         for frame in frames(att[3:], header):
-            if not numeric_payload(frame):
+            allowed = numeric_payload(frame)
+            if not allowed:
                 omitted += 1
-                continue
+                if not omitted_summary:
+                    continue
             if first is None:
                 first = stamp
             if handle not in sessions:
                 sessions[handle] = len(sessions) + 1
             elapsed = (stamp - first) / 1_000_000
-            output.append(
-                f"+{elapsed:.3f}s link={sessions[handle]} {label} "
-                f"{frame[3]:02x}:{frame[4]:02x} {frame.hex(' ')}"
-            )
+            prefix = f"+{elapsed:.3f}s link={sessions[handle]} {label} {frame[3]:02x}:{frame[4]:02x}"
+            if not allowed:
+                # Report only timing, direction, command IDs and declared
+                # payload size, never any excluded bytes or real handles.
+                output.append(f"# omitted {prefix} payload_len={frame[1]}")
+                continue
+            exported += 1
+            output.append(f"{prefix} {frame.hex(' ')}")
     return [
         "# Candidate ULTIMEA numeric frames (relative times; no addresses or serial/name queries)",
         "# Review the report before sharing. Match app actions to these lines; a frame alone does not prove a feature.",
-        f"# Exported frames: {len(output)}; omitted valid frames: {omitted}",
+        f"# Exported frames: {exported}; omitted valid frames: {omitted}",
         *output,
     ]
 
@@ -148,12 +156,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path, help="uncompressed btsnoop_hci.log")
     parser.add_argument("-o", "--output", type=Path, help="write text report instead of stdout")
+    parser.add_argument("--omitted-summary", action="store_true",
+                        help="include omitted frame timing/command/length only (no payloads)")
     args = parser.parse_args()
     try:
         if args.output and args.output.resolve() == args.capture.resolve():
             raise ValueError("Report must not overwrite the original capture")
         with args.capture.open("rb") as stream:
-            report = "\n".join(extract(stream)) + "\n"
+            report = "\n".join(extract(stream, omitted_summary=args.omitted_summary)) + "\n"
         if args.output:
             args.output.write_text(report, encoding="utf-8")
         else:

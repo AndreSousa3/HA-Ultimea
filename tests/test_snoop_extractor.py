@@ -85,3 +85,37 @@ def test_unsupported_format_and_truncated_record_fail_clearly():
         mod.extract(io.BytesIO(struct.pack(">8sII", b"btsnoop\x00", 1, 1001)))
     with pytest.raises(ValueError, match="Truncated"):
         mod.extract(io.BytesIO(struct.pack(">8sII", b"btsnoop\x00", 1, 1002) + b"x"))
+
+
+def test_opt_in_omitted_summary_is_payload_free_and_keeps_default_unchanged():
+    serial = frame(0xBB, 1, 4, b"TEST-SERIAL")
+    auth = frame(0xAA, 0, 1, b"\x9a\x8b")
+    volume = frame(0xBB, 2, 3, b"\x05")
+    vendor = frame(0xBB, 2, 0x20, b"\x11\x22\x33\x44\x55")
+    packets = (
+        (1, acl(0xabc, 2, l2cap(0x1b, serial))),
+        (0, acl(0xabc, 2, l2cap(0x52, auth))),
+        (1, acl(0xabc, 2, l2cap(0x1b, volume))),
+        (1, acl(0xabc, 2, l2cap(0x1b, vendor))),
+    )
+    ordinary = mod.extract(snoop(*packets))
+    assert ordinary[3:] == ["+0.000s link=1 BAR->APP 02:03 " + volume.hex(" ")]
+    summary = mod.extract(snoop(*packets), omitted_summary=True)
+    assert summary[2] == "# Exported frames: 1; omitted valid frames: 3"
+    assert summary[3:] == [
+        "# omitted +0.000s link=1 BAR->APP 01:04 payload_len=11",
+        "# omitted +1.000s link=1 APP->BAR 00:01 payload_len=2",
+        "+2.000s link=1 BAR->APP 02:03 " + volume.hex(" "),
+        "# omitted +3.000s link=1 BAR->APP 02:20 payload_len=5",
+    ]
+    text = "\n".join(summary)
+    for prohibited in ("TEST-SERIAL", serial.hex(" "), auth.hex(" "), vendor.hex(" "), "abc"):
+        assert prohibited not in text
+
+
+def test_omitted_summary_works_without_any_allowlisted_frames():
+    private = frame(0xBB, 1, 2, b"PRIVATE NICKNAME")
+    result = mod.extract(snoop((1, acl(1, 2, l2cap(0x1b, private)))),
+                         omitted_summary=True)
+    assert result[2] == "# Exported frames: 0; omitted valid frames: 1"
+    assert result[3:] == ["# omitted +0.000s link=1 BAR->APP 01:02 payload_len=16"]
