@@ -207,5 +207,7 @@ def test_read_only_mute_sensor(code, model, expected):
         peer.rx(2, 10, b"\x01")
         assert sensor.is_on is False
         assert not peer.trace
-        assert not code.profiles.can_write_feature(model, code.const.Feature.MUTE, dev.capabilities.features)
+        # The binary sensor always remains read-only. M20 now also has a
+        # separately verified media-player SET path.
+        assert code.profiles.can_write_feature(model, code.const.Feature.MUTE, dev.capabilities.features) == (model == "Poseidon M20 Pro")
     asyncio.run(run())

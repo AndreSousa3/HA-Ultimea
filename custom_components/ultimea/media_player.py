@@ -147,6 +147,9 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
         return max(1, value if value is not None else default_volume_max_for_model(self.device.identity.model))
 
     def _can_write(self, feature: Feature) -> bool:
+        if profile_for_model(self.device.identity.model) is X40_PROFILE:
+            # VOLUME is special: only relative steps, never VOLUME_SET.
+            return feature is not Feature.VOLUME and self.device.x40_live_control_available(feature)
         return can_write_feature(
             self.device.identity.model,
             feature,
@@ -158,7 +161,8 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
         features = MediaPlayerEntityFeature(0)
         if self._can_write(Feature.POWER):
             features |= MediaPlayerEntityFeature.TURN_OFF
-        if can_turn_on(self.device.identity.model, self.device.capabilities.features):
+        if (can_turn_on(self.device.identity.model, self.device.capabilities.features)
+                or self.device.x40_live_control_available(Feature.POWER)):
             features |= MediaPlayerEntityFeature.TURN_ON
         if self._can_write(Feature.VOLUME):
             features |= MediaPlayerEntityFeature.VOLUME_SET | MediaPlayerEntityFeature.VOLUME_STEP

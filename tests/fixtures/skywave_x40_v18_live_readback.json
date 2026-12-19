@@ -1,0 +1,144 @@
+{
+  "model": "Skywave X40",
+  "model_number": "U4124",
+  "firmware": "V18",
+  "protocol_version": 1,
+  "transport": "common_8d11_8d22",
+  "issue": 54,
+  "comment": 7848175264,
+  "source_commit": "0b687de69a448d5b5c2ed5393592d2c68c07b103",
+  "evidence": "Owner-reported live HA fork b3 service calls and fresh before/after INFO states, verified dispatcher; not raw BLE capture. 17 non-mute transactions. Two mute calls excluded due ambiguous INFO semantics/no-op.",
+  "transactions": [
+    {
+      "feature": "volume",
+      "control": 3,
+      "info": 7,
+      "before": 10,
+      "after": 11
+    },
+    {
+      "feature": "volume",
+      "control": 3,
+      "info": 7,
+      "before": 11,
+      "after": 10
+    },
+    {
+      "feature": "volume",
+      "control": 3,
+      "info": 7,
+      "before": 10,
+      "after": 9
+    },
+    {
+      "feature": "volume",
+      "control": 3,
+      "info": 7,
+      "before": 9,
+      "after": 10
+    },
+    {
+      "feature": "source",
+      "control": 2,
+      "info": 6,
+      "before": 16,
+      "after": 5
+    },
+    {
+      "feature": "source",
+      "control": 2,
+      "info": 6,
+      "before": 5,
+      "after": 1
+    },
+    {
+      "feature": "source",
+      "control": 2,
+      "info": 6,
+      "before": 1,
+      "after": 4
+    },
+    {
+      "feature": "source",
+      "control": 2,
+      "info": 6,
+      "before": 4,
+      "after": 2
+    },
+    {
+      "feature": "source",
+      "control": 2,
+      "info": 6,
+      "before": 2,
+      "after": 16
+    },
+    {
+      "feature": "sound_mode",
+      "control": 4,
+      "info": 8,
+      "before": 1,
+      "after": 2
+    },
+    {
+      "feature": "sound_mode",
+      "control": 4,
+      "info": 8,
+      "before": 2,
+      "after": 3
+    },
+    {
+      "feature": "sound_mode",
+      "control": 4,
+      "info": 8,
+      "before": 3,
+      "after": 6
+    },
+    {
+      "feature": "sound_mode",
+      "control": 4,
+      "info": 8,
+      "before": 6,
+      "after": 5
+    },
+    {
+      "feature": "sound_mode",
+      "control": 4,
+      "info": 8,
+      "before": 5,
+      "after": 4
+    },
+    {
+      "feature": "sound_mode",
+      "control": 4,
+      "info": 8,
+      "before": 4,
+      "after": 1
+    },
+    {
+      "feature": "power",
+      "control": 9,
+      "info": 13,
+      "before": 1,
+      "after": 0
+    },
+    {
+      "feature": "power",
+      "control": 9,
+      "info": 13,
+      "before": 0,
+      "after": 1
+    }
+  ],
+  "observed_side_effects": [
+    {
+      "mode": "night",
+      "raw_volume": 6
+    },
+    {
+      "mode": "standard",
+      "raw_volume": 10
+    }
+  ],
+  "additional_observed_volume_upper": 20,
+  "measured_maximum": null
+}

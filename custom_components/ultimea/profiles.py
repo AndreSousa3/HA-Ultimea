@@ -517,9 +517,11 @@ APOLLO_S40_PRO_PROFILE = UltimeaModelProfile(
     power_on_supported=False,
 )
 
-# Issue #46: V17 exact app SET/echo pairs, max_volume_range=31.
+# Issue #46: V17 app captures, max_volume_range=31. The second capture
+# establishes MUTE SET 00/01; the rest passed the owner's b2 hardware test.
 M20_FEATURES = frozenset({
-    Feature.POWER, Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE, Feature.TONE,
+    Feature.POWER, Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE,
+    Feature.TONE, Feature.MUTE,
 })
 M20_SOURCES = {source: SOURCE_TO_VALUE[source] for source in (
     Source.OPTICAL, Source.BLUETOOTH, Source.AUX, Source.USB,
@@ -528,7 +530,6 @@ M20_PRO_PROFILE = UltimeaModelProfile(
     key="poseidon_m20_pro",
     verified=True,
     verified_features=M20_FEATURES,
-    confirmed_read_features=frozenset({Feature.MUTE}),
     wire_features={**{f: D80_WIRE_FEATURES[f] for f in M20_FEATURES if f != Feature.TONE},
                    Feature.TONE: LEVEL_WIRE_FEATURES[Feature.TONE]},
     source_control_values=M20_SOURCES,
@@ -541,9 +542,9 @@ M20_PRO_PROFILE = UltimeaModelProfile(
     power_off_disconnect_fallback=False,
 )
 
-# Issue #54: TeddyZee's labelled V18 remote notifications. Read and
-# push maps do not authorize corresponding SETs. In particular 04 is
-# Standard, not Sport, and 05 is HDMI IN.
+# Issue #54: TeddyZee's labelled V18 remote notifications and 17 confirmed
+# before/after live HA transactions. The scoped dispatcher is separate from
+# generic setters. In particular 04 is Standard, not Sport, and 05 is HDMI IN.
 X40_OBSERVED_SOURCES = {
     0x10: Source.EARC, 0x05: Source.HDMI, 0x01: Source.OPTICAL,
     0x04: Source.USB, 0x02: Source.BLUETOOTH,
@@ -552,10 +553,26 @@ X40_OBSERVED_MODES = {
     1: SoundMode.MOVIE, 2: SoundMode.MUSIC, 3: SoundMode.VOICE,
     4: SoundMode.STANDARD, 5: SoundMode.NIGHT, 6: SoundMode.GAME,
 }
-# Only the one-step relative volume trial has been live-tested. These bounds
-# are the observed trial range, NOT the soundbar's maximum volume.
-X40_VOLUME_TRIAL_MIN = 9
-X40_VOLUME_TRIAL_MAX = 11
+# A separate runtime gate authorizes these operations only in a live
+# V18/common-v1 session. Never inherit generic power/mute/absolute volume.
+X40_LIVE_WIRE = {
+    Feature.POWER: FeatureWireSpec(_info(INFO_POWER), _control(CMD_POWER)),
+    Feature.SOURCE: FeatureWireSpec(_info(INFO_SOURCE), _control(CMD_SOURCE)),
+    Feature.SOUND_MODE: FeatureWireSpec(_info(INFO_SOUND_MODE), _control(CMD_SOUND_MODE)),
+    Feature.VOLUME: FeatureWireSpec(_info(INFO_VOLUME), _control(CMD_VOLUME)),
+}
+# 9–11 are the verified volume steps; the owner also reported ordinary use
+# through 20 and Night mode at 6. Permit reduction within 0–20 and cautious
+# increases up to 11 only. These are trial bounds, NOT a measured maximum.
+X40_VOLUME_TRIAL_MIN = 0
+X40_VOLUME_TRIAL_MAX = 20
+X40_VOLUME_INCREASE_CEILING = 11
+X40_LIVE_VALUES = {
+    Feature.POWER: frozenset({0, 1}),
+    Feature.SOURCE: frozenset(X40_OBSERVED_SOURCES),
+    Feature.SOUND_MODE: frozenset(X40_OBSERVED_MODES),
+    Feature.VOLUME: frozenset(range(X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX + 1)),
+}
 X40_PROFILE = UltimeaModelProfile(
     key="skywave_x40",
     verified=False,
@@ -563,9 +580,13 @@ X40_PROFILE = UltimeaModelProfile(
         Feature.VOLUME, Feature.POWER, Feature.MUTE, Feature.SOUND_MODE, Feature.SOURCE,
         Feature.BRIGHTNESS, Feature.SCREEN_TIMEOUT, Feature.PROMPT_SOUND, Feature.AUTO_STANDBY,
     }),
+    # These selectors were verified in the V18 live-session dispatcher.
+    # Do NOT populate wire_features: the generic setter cannot authorize them.
+    source_control_values={source: value for value, source in X40_OBSERVED_SOURCES.items()},
     source_info_values=X40_OBSERVED_SOURCES,
     source_push_values=X40_OBSERVED_SOURCES,
     source_names={Source.HDMI: "HDMI IN"},
+    sound_mode_values={mode: value for value, mode in X40_OBSERVED_MODES.items()},
     sound_mode_read_values=X40_OBSERVED_MODES,
     observed_state_sensors=True,
     power_on_supported=False,

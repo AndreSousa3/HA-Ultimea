@@ -1,0 +1,17 @@
+{
+  "model": "Poseidon M20 Pro",
+  "firmware": "V17",
+  "issue": 46,
+  "comment": 7851568348,
+  "evidence": "Owner-labelled official-app ATT write commands; no replies supplied. Mute/unmute orientation matches common-v1 mapping. Excludes private identifiers and unrelated group 04 command.",
+  "writes": [
+    {
+      "action": "mute",
+      "hex": "aa0100020a00b6"
+    },
+    {
+      "action": "unmute",
+      "hex": "aa0100020a01b7"
+    }
+  ]
+}

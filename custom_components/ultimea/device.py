@@ -1022,11 +1022,17 @@ class UltimeaDevice:
 
     async def async_set_mute(self, muted: bool) -> None:
         data = bytes([0 if muted else 1])
+
+        async def refresh_mute() -> None:
+            # Missing/invalid INFO cannot verify a cached matching mute state.
+            if await self.async_query(GROUP_INFO, INFO_MUTE) != data:
+                raise UltimeaCommandError("Mute readback did not confirm the requested state")
+
         await self._async_write_verified(
             CMD_MUTE,
             data,
             feature=Feature.MUTE,
-            refresh=lambda: self.async_query(GROUP_INFO, INFO_MUTE),
+            refresh=refresh_mute,
             is_expected=lambda: self.state.muted is muted,
         )
 

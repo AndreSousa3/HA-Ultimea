@@ -142,10 +142,8 @@ def test_m20_power_volume_modes_sources_tone_and_retained_sensors(code):
         assert {s._attr_translation_key for s in sensors} == {
             "capabilities", "observed_volume", "observed_source", "observed_sound_mode"}
         assert [s._attr_translation_key for s in binary] == ["observed_mute"]
-        before = list(peer.trace)
-        with pytest.raises(code.device.UltimeaCommandError):
-            await dev.async_set_mute(True)
-        assert peer.trace == before
+        # Mute was supplied in a later separate app write capture.
+        assert code.media_player.UltimeaMediaPlayer(dev, None).supported_features & code.media_player.MediaPlayerEntityFeature.VOLUME_MUTE
         await dev.async_set_power(False)
         assert dev.state.power is False
         assert not dev.state.audio_levels
