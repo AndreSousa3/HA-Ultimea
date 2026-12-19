@@ -20,8 +20,8 @@ def test_readonly_profiles_offer_raw_status_sensors_not_setters(code, model, pro
                     code.const.Feature.POWER, code.const.Feature.MUTE]
         dev.restore_capabilities(features=[f.value for f in features])
         assert dev.identity.profile == profile
-        assert not code.profiles.writable_features_for_model(model, dev.capabilities.features)
-        assert not code.profiles.can_turn_on(model, dev.capabilities.features)
+        assert not any(dev.control_feature_available(f) for f in dev.capabilities.features)
+        # Missing V36/v1 identity stays read-only even with a known model name.
         peer.rx(1, 7, b"\x0f")
         peer.rx(1, 6, b"\x03")
         peer.rx(1, 8, b"\x02")
@@ -165,7 +165,7 @@ def test_apollo_input_sensor_survives_startup_in_standby(code):
         source = observed[code.const.Feature.SOURCE]
         assert source.native_value is None
         assert dev.supports(code.const.Feature.SOURCE)
-        assert not code.profiles.writable_features_for_model(dev.identity.model, dev.capabilities.features)
+        assert not any(dev.control_feature_available(f) for f in dev.capabilities.features)
 
         async def query(command, **kwargs):
             if command == code.const.INFO_SOURCE:

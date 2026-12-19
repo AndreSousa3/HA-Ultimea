@@ -102,7 +102,8 @@ def test_runtime_diagnostics_and_sensor_guards_present():
     assert profiles.profile_for_model("Aura A40").observed_state_sensors
     for key in ("observed_volume", "observed_source", "observed_sound_mode"):
         assert key in sensor
-    assert "writable_features_for_model" in sensor
+    assert "control_feature_available" in sensor
+    assert "can_write_feature" in runtime
     assert '"writable_features"' in diagnostics
 
 def test_a40_observed_sensor_values_match_reporter_diagnostic():

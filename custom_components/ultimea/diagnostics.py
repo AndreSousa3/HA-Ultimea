@@ -13,9 +13,8 @@ from .const import CONF_SERIAL, Feature
 from .profiles import (
     APK_CAPABILITY_VOCABULARY,
     APK_EMBEDDED_MODELS,
-    X40_PROFILE, X40_LIVE_WIRE, X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX, X40_VOLUME_INCREASE_CEILING,
+    APOLLO_S40_PRO_PROFILE, APOLLO_VOLUME_CEILING, X40_PROFILE, X40_LIVE_WIRE, X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX, X40_VOLUME_INCREASE_CEILING,
     profile_for_model,
-    writable_features_for_model,
 )
 
 TO_REDACT = {"address", CONF_SERIAL}
@@ -28,7 +27,7 @@ async def async_get_config_entry_diagnostics(
     runtime: UltimeaRuntimeData = entry.runtime_data
     device = runtime.device
     profile = profile_for_model(device.identity.model)
-    writable = writable_features_for_model(device.identity.model, device.capabilities.features)
+    writable = {f for f in device.capabilities.features if device.control_feature_available(f)}
     return {
         "config_entry": async_redact_data(dict(entry.data), TO_REDACT),
         "options": dict(entry.options),
@@ -37,6 +36,8 @@ async def async_get_config_entry_diagnostics(
             "hardware_verified_profile": profile.verified,
             "readable_features": sorted(x.value for x in device.capabilities.features),
             "writable_features": sorted(x.value for x in writable),
+            **({"experimental_volume_write_ceiling": APOLLO_VOLUME_CEILING}
+               if profile is APOLLO_S40_PRO_PROFILE else {}),
             **({
                 "verified_live_controls": sorted(
                     "volume_step" if f is Feature.VOLUME else f.value

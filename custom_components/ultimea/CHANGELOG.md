@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.19b2
+
+- **Apollo S40 Pro (issue #45, U3301 V36/protocol v1):** add capture-backed power off/on while reachable over BLE, bounded absolute volume and fresh-read relative steps, Bluetooth/AUX/USB selection, all six sound modes, and Low/Normal display brightness. Keep the four confirmed observed sensors. Require the exact acknowledged SET in the checked Bluetooth session; no replay on disconnect or guessed success from cached state.
+- Apollo raw level 49 is the highest acknowledged value, not a measured maximum; cap volume writes and any larger configured scale there. Preserve the observed USB-to-AUX automatic fallback and mode-driven volume/brightness updates. Optical is readable but not SET-tested; eARC, mute, other brightness values and settings remain unwritable.
+- Add the sanitized official-app capture and replay regressions, and document the Android reboot sometimes needed to enable the HCI snoop log. Thanks to @Diablec for the detailed labelled capture and confirmed read-only sensors! New controls await testing in Home Assistant.
+
 ## 2026.12.19b1
 
 - **Poseidon M20 Pro (#46):** the contributor confirmed the b2 controls work smoothly and captured the missing app mute/unmute SETs (02:0A 00/01). Expose mute while keeping the observed sensor. Confirm a missing echo using exact fresh INFO, not cached state. New mute support awaits the owner's hardware retest.

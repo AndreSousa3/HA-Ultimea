@@ -1,0 +1,210 @@
+"""Issue #45: official app capture, explicit V36/v1 control boundary."""
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from types import SimpleNamespace
+import pytest
+
+from test_style import code, device_with_peer
+
+CAPTURE = Path(__file__).parent / "fixtures" / "apollo_s40_pro_v36_capture.txt"
+EVENTS = [
+    (words[1], words[2], bytes.fromhex(" ".join(words[4:])))
+    for line in CAPTURE.read_text().splitlines() if not line.startswith("#")
+    for words in [line.split()]
+]
+ACKS = {}
+for i, (_, direction, frame) in enumerate(EVENTS):
+    if direction == "APP->BAR" and frame[3] == 2:
+        link, rx_direction, rx = EVENTS[i + 1]
+        assert rx_direction == "BAR->APP" and rx[3:] == frame[3:]
+        assert link == EVENTS[i][0]
+        ACKS[frame] = rx
+
+
+def apollo_peer(code):
+    dev, peer = device_with_peer(code, model="Apollo S40 Pro")
+    dev.identity.firmware = "V36"
+    dev.identity.protocol_version = 1
+    original = peer.write_gatt_char
+    state = {1: b"\x01\x00", 5: b"\x24\x00", 6: b"\x01", 7: b"\x0e", 8: b"\x01",
+             13: b"\x01", 14: b"\x01", 15: b"\x02"}
+    dev._async_create_runtime_task = lambda coro, *a, **k: coro.close()
+
+    async def write(uuid, packet, response=False):
+        group, cmd = packet[3:5]
+        if (group, cmd) == (0, 0):
+            peer.trace.append((group, cmd, b""))
+            dev._notification(None, bytearray(next(
+                frame for _, direction, frame in EVENTS
+                if direction == "BAR->APP" and frame[3:5] == b"\x00\x00")))
+        elif group == 1 and cmd in state:
+            peer.trace.append((group, cmd, b""))
+            peer.rx(group, cmd, state[cmd])
+        elif group == 2:
+            packet = bytes(packet)
+            peer.trace.append((group, cmd, packet[5:-1]))
+            dev._notification(None, bytearray(ACKS[packet]))
+            # Raw captured Night/Movie mode pushes: no compensating SET.
+            if cmd == 4 and packet[5] in (5, 1):
+                vals = (1, 20) if packet[5] == 5 else (2, 14)
+                peer.rx(2, 12, bytes([vals[0]]))
+                peer.rx(2, 3, bytes([vals[1]]))
+                state[7] = bytes([vals[1]])
+                state[15] = bytes([vals[0]])
+            state[{2: 6, 3: 7, 4: 8, 9: 13, 12: 15}[cmd]] = packet[5:-1]
+        else:
+            await original(uuid, packet, response=response)
+
+    peer.write_gatt_char = write
+    return dev, peer, state
+
+
+def test_apollo_fixture_checksums_and_exact_control_profile(code):
+    c = code.const
+    assert len(EVENTS) == 102
+    assert code.profiles.APOLLO_V36_WAKE_ABILITIES == next(
+        frame[5:-1] for _, direction, frame in EVENTS
+        if direction == "BAR->APP" and frame[3:5] == b"\x00\x00")
+    for _, _, frame in EVENTS:
+        assert frame[-1] == (sum(frame[3:-1]) + 0xaa) & 255
+    profile = code.profiles.profile_for_model("Apollo S40 Pro")
+    assert set(profile.verified_features) == {
+        c.Feature.POWER, c.Feature.VOLUME, c.Feature.SOURCE, c.Feature.SOUND_MODE, c.Feature.BRIGHTNESS}
+    assert code.profiles.source_options_for_model("Apollo S40 Pro") == ("AUX", "Bluetooth", "USB")
+    assert code.profiles.decode_source_value("Apollo S40 Pro", 1, info=True) is c.Source.OPTICAL
+    assert code.profiles.source_value_for_model("Apollo S40 Pro", c.Source.OPTICAL) is None
+    for mode in (c.SoundMode.MUSIC, c.SoundMode.VOICE, c.SoundMode.SPORT,
+                 c.SoundMode.GAME, c.SoundMode.NIGHT, c.SoundMode.MOVIE):
+        v = profile.encode_sound_mode(mode)
+        assert code.protocol.build_command(2, 4, bytes([v])) in ACKS
+
+
+def test_apollo_media_player_and_brightness_capture_replay(code):
+    async def run():
+        dev, peer, state = apollo_peer(code)
+        c = code.const
+        player = code.media_player.UltimeaMediaPlayer(dev, 100)
+        flags = code.media_player.MediaPlayerEntityFeature
+        assert player.supported_features == (flags.TURN_OFF | flags.TURN_ON |
+            flags.VOLUME_SET | flags.VOLUME_STEP | flags.SELECT_SOURCE | flags.SELECT_SOUND_MODE)
+        assert player._volume_max == 49  # old configured max cannot exceed verified ceiling
+        for mode in ("Music", "Voice", "Sport", "Game", "Night", "Movie"):
+            await player.async_select_sound_mode(mode)
+            assert player.sound_mode == mode
+        assert [x for x in peer.trace if x[0] == 2] == [(2, 4, bytes([v])) for v in (2,3,4,6,5,1)]
+        assert dev.state.raw_volume == 14  # unsolicited Movie push
+        for name in ("Bluetooth", "AUX", "USB"):
+            await player.async_select_source(name)
+            assert player.source == name
+        peer.rx(2, 2, b"\x03")  # USB reverted to AUX, no fake stickiness
+        assert player.source == "AUX"
+        for raw in (48,49,16,17,16,15):
+            await dev.async_set_volume(raw)
+            assert dev.state.raw_volume == raw
+        # Stale cache must not trigger an unintended large jump.
+        state[7] = b"\x10"
+        dev.state.raw_volume = 48
+        await player.async_volume_up()
+        assert dev.state.raw_volume == 17
+        await player.async_volume_down()
+        assert dev.state.raw_volume == 16
+        entities = []
+        await code.select.async_setup_entry(None, SimpleNamespace(
+            runtime_data=SimpleNamespace(device=dev)), entities.extend)
+        (brightness,) = entities
+        assert brightness.options == ["low", "normal"]
+        assert brightness.available
+        for option in ("normal", "low"):
+            await brightness.async_select_option(option)
+            assert brightness.current_option == option
+        peer.rx(2, 12, b"\x01")
+        assert brightness.current_option is None  # automatic Night dim, not a user SET option
+        await player.async_turn_off()
+        assert player.state == "off"
+        await player.async_turn_on()
+        assert player.state == "on"
+        assert not player.supported_features & flags.VOLUME_MUTE
+    asyncio.run(run())
+
+
+def test_apollo_unknown_commands_and_values_never_transmit(code):
+    async def run():
+        dev, peer, _ = apollo_peer(code)
+        for action in (lambda: dev.async_set_volume(50),
+                       lambda: dev.async_set_brightness(code.const.Brightness.HIGH),
+                       lambda: dev.async_set_source(code.const.Source.OPTICAL),
+                       lambda: dev.async_set_source(code.const.Source.EARC),
+                       lambda: dev.async_set_sound_mode(code.const.SoundMode.CUSTOM),
+                       lambda: dev.async_set_mute(True)):
+            with pytest.raises(code.device.UltimeaCommandError):
+                await action()
+        assert not peer.trace
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("reason", ["missing_firmware", "other_firmware", "other_protocol", "changed_firmware", "standby"])
+def test_apollo_limits_write_to_verified_session(code, reason):
+    async def run():
+        dev, peer, state = apollo_peer(code)
+        if reason == "missing_firmware": dev.identity.firmware = None
+        elif reason == "other_firmware": dev.identity.firmware = "V37"
+        elif reason == "other_protocol": dev.identity.protocol_version = 2
+        elif reason == "changed_firmware": state[5] = b"\x25\x00"
+        else: state[13] = b"\x00"
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev.async_set_volume(16)
+        assert all(g != 2 for g,_,_ in peer.trace)
+    asyncio.run(run())
+
+
+def test_apollo_missed_echo_never_succeeds_via_cached_value(code):
+    async def run():
+        dev, peer, _ = apollo_peer(code)
+        dev.state.raw_volume = 16
+        original = peer.write_gatt_char
+        async def missed(uuid, packet, response=False):
+            if packet[3] == 2:
+                peer.trace.append((2, packet[4], packet[5:-1]))
+                return
+            await original(uuid, packet, response=response)
+        peer.write_gatt_char = missed
+        with pytest.raises(code.device.UltimeaCommandError, match="not acknowledged"):
+            await dev._async_write_verified(3,b"\x10",feature=code.const.Feature.VOLUME,
+                refresh=None,is_expected=lambda: True,timeout=0.01)
+        assert [t for t in peer.trace if t[0] == 2] == [(2,3,b"\x10")]
+    asyncio.run(run())
+
+def test_apollo_wake_after_reconnect_requires_capture_matched_abilities(code):
+    async def run():
+        dev, peer, state = apollo_peer(code)
+        state[13] = b"\x00"
+        dev.state.power = False
+        peer.is_connected = False
+        # Simulate the app's new BLE link after an acknowledged power-off.
+        async def reconnect():
+            if not peer.is_connected:
+                peer.is_connected = True
+                dev._reset_safe_code_session()
+            return peer
+        dev.async_ensure_connected = reconnect
+        await dev.async_set_power(True)
+        assert dev.state.power is True
+        assert (0,0,b"") in peer.trace
+        assert (1,5,b"") not in peer.trace  # no unproven standby firmware GET
+        assert [x for x in peer.trace if x[0] == 2] == [(2,9,b"\x01")]
+        state[13] = b"\x00"
+        dev.state.power = False
+        original = peer.write_gatt_char
+        async def different_caps(uuid, packet, response=False):
+            if packet[3:5] == b"\x00\x00":
+                peer.rx(0,0,b"\x01"*17)
+            else:
+                await original(uuid, packet, response=response)
+        peer.write_gatt_char = different_caps
+        peer.trace.clear()
+        with pytest.raises(code.device.UltimeaCommandError, match="capability block"):
+            await dev.async_set_power(True)
+        assert not any(g == 2 for g,_,_ in peer.trace)
+    asyncio.run(run())

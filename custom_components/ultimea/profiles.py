@@ -500,21 +500,44 @@ A60_PRO_PROFILE = UltimeaModelProfile(
     # source code or CONTROL write was captured; do not inherit D80 enums.
     source_info_values={0x10: Source.EARC},
 )
-# Issue #45: V36 reporter verified live remote changes for volume, mute,
-# input and sound mode. No SET bytes were supplied. Preserve the existing
-# successful common INFO decoding; do not infer a new wire enum or setters.
+# Issue #45: V36, protocol v1, labelled official-app writes and exact echoes.
+# The reported slider reached raw 49; this is a conservative write ceiling,
+# not a measured physical maximum. Optical is read-confirmed, not SET-tested.
+APOLLO_VOLUME_CEILING = 49
+# The app reads this ability block before each acknowledged wake.
+APOLLO_V36_WAKE_ABILITIES = bytes.fromhex("0000000001000101010000000101000101")
+APOLLO_BRIGHTNESS_VALUES = frozenset({0x02, 0x04})
+APOLLO_SOURCES = {source: SOURCE_TO_VALUE[source] for source in (
+    Source.BLUETOOTH, Source.AUX, Source.USB,
+)}
+APOLLO_FEATURES = frozenset({
+    Feature.POWER, Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE, Feature.BRIGHTNESS,
+})
+APOLLO_CONTROL_VALUES = {
+    Feature.POWER: frozenset({0, 1}),
+    Feature.VOLUME: frozenset(range(APOLLO_VOLUME_CEILING + 1)),
+    Feature.SOURCE: frozenset(APOLLO_SOURCES.values()),
+    Feature.SOUND_MODE: frozenset(STANDARD_MODES.values()),
+    Feature.BRIGHTNESS: APOLLO_BRIGHTNESS_VALUES,
+}
 APOLLO_S40_PRO_PROFILE = UltimeaModelProfile(
     key="apollo_s40_pro",
-    verified=False,
+    verified=True,
     model_number="U3301",
-    # Issue #45: input was observed while powered on but may not answer
-    # when the soundbar is in standby. Preserve all confirmed read paths
-    # through setup/reprobes, even if an individual GET does not respond.
+    verified_features=APOLLO_FEATURES,
     confirmed_read_features=frozenset({
         Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE, Feature.MUTE,
+        Feature.BRIGHTNESS, Feature.POWER,
     }),
+    wire_features={f: D80_WIRE_FEATURES[f] for f in APOLLO_FEATURES},
+    source_control_values=APOLLO_SOURCES,
+    source_info_values={0x01: Source.OPTICAL, **{v: k for k, v in APOLLO_SOURCES.items()}},
+    source_push_values={0x01: Source.OPTICAL, **{v: k for k, v in APOLLO_SOURCES.items()}},
+    sound_mode_values=STANDARD_MODES,
+    default_volume_max=APOLLO_VOLUME_CEILING,
     observed_state_sensors=True,
-    power_on_supported=False,
+    power_on_supported=True,
+    power_off_disconnect_fallback=False,
 )
 
 # Issue #46: V17 app captures, max_volume_range=31. The second capture

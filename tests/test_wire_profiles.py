@@ -35,7 +35,7 @@ def test_frontier_led_static_map_is_unassigned():
 def test_writable_ha_surfaces_are_profile_gated():
     for filename in ("media_player.py", "select.py", "number.py", "switch.py", "button.py"):
         source = (ROOT / "custom_components" / "ultimea" / filename).read_text(encoding="utf-8")
-        assert "can_write_feature" in source
+        assert "can_write_feature" in source or "control_feature_available" in source
 
 
 def test_d70_profile_is_evidence_limited():

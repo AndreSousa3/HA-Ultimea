@@ -13,6 +13,7 @@ from homeassistant.components import bluetooth
 from homeassistant.core import callback
 
 from .const import (
+    CAP_FETCH_ABILITIES,
     CMD_SOUND_MODE,
     CMD_POWER,
     CMD_SOURCE,
@@ -25,6 +26,7 @@ from .const import (
     GROUP_INFO,
     INFO_AUTO_STANDBY,
     INFO_BRIGHTNESS,
+    INFO_FIRMWARE,
     INFO_MODEL,
     INFO_MUTE,
     INFO_POWER,
@@ -41,6 +43,7 @@ from .const import (
 )
 from .device import UltimeaCommandError, UltimeaDevice as BaseUltimeaDevice, UltimeaError
 from .profiles import (
+    APOLLO_S40_PRO_PROFILE, APOLLO_CONTROL_VALUES, APOLLO_VOLUME_CEILING, APOLLO_V36_WAKE_ABILITIES,
     F40_PROFILE, X40_PROFILE, X40_LIVE_WIRE, X40_LIVE_VALUES,
     X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX, X40_VOLUME_INCREASE_CEILING,
     LEVEL_CHANNELS, LEVEL_LIMITS, LEVEL_WIRE_FEATURES, can_write_feature,
@@ -76,6 +79,7 @@ class UltimeaDevice(BaseUltimeaDevice):
         self._session_generation = 0
         self._input_lock = asyncio.Lock()
         self._x40_control_lock = asyncio.Lock()
+        self._apollo_control_lock = asyncio.Lock()
         self._profile_reply_expected: int | None = None
         self._runtime_ready = False
         self._observed_poll_task: asyncio.Task[None] | None = None
@@ -477,6 +481,113 @@ class UltimeaDevice(BaseUltimeaDevice):
                     except Exception as err:
                         raise UltimeaCommandError(str(err)) from err
 
+    def control_feature_available(self, feature: Feature) -> bool:
+        """Ordinary capture-backed features; Apollo is scoped to V36/v1."""
+        if profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE:
+            if self.identity.firmware != "V36" or self.identity.protocol_version != 1:
+                return False
+        return can_write_feature(self.identity.model, feature, self.capabilities.features)
+
+    async def _async_write_verified(
+        self, command, data, *, feature, refresh, is_expected, timeout=2.0,
+    ) -> None:
+        if profile_for_model(self.identity.model) is not APOLLO_S40_PRO_PROFILE:
+            await super()._async_write_verified(
+                command, data, feature=feature, refresh=refresh,
+                is_expected=is_expected, timeout=timeout,
+            )
+            return
+
+        await self._async_apollo_control(feature, command, data, timeout=timeout)
+
+    async def async_apollo_adjust_volume(self, delta: int, maximum: int) -> None:
+        """One relative step from the live volume, not a stale cached value."""
+        if delta not in (-1, 1):
+            raise UltimeaCommandError("Apollo volume adjustment must be one step")
+        await self._async_apollo_control(
+            Feature.VOLUME, CMD_VOLUME, None, delta=delta, maximum=maximum,
+        )
+
+    async def _async_apollo_control(
+        self, feature: Feature, command: int, data: bytes | None, *,
+        timeout: float = 2.0, delta: int | None = None, maximum: int = APOLLO_VOLUME_CEILING,
+    ) -> None:
+        # The app capture includes exact echoes for every supported SET.
+        # Require the V36/v1 session and one matching echo, never a cached
+        # state or a retry/reconnect after sending. Connecting *before* a
+        # power-on SET is allowed: the app demonstrated that on link 2/3.
+        spec = APOLLO_S40_PRO_PROFILE.wire_spec(feature)
+        relative = feature is Feature.VOLUME and delta in (-1, 1) and data is None
+        if (profile_for_model(self.identity.model) is not APOLLO_S40_PRO_PROFILE
+                or not self.control_feature_available(feature) or spec is None
+                or spec.write is None or command != spec.write.command
+                or (not relative and (data is None or len(data) != 1
+                                     or data[0] not in APOLLO_CONTROL_VALUES[feature]))):
+            raise UltimeaCommandError("Apollo V36 control or value is not verified")
+        async with self._apollo_control_lock:
+            with self._connection_activity():
+                await self.async_ensure_connected()
+                client = self._client
+                generation = self._session_generation
+                if await self.async_query(GROUP_INFO, INFO_PROTOCOL) != b"\x01\x00":
+                    raise UltimeaCommandError("Apollo control requires live protocol v1")
+                if feature is Feature.POWER and data == b"\x01":
+                    # The app performed protocol/abilities GETs before waking
+                    # on a new BLE link; a firmware GET before wake was not
+                    # observed. Match its exact ability block and cached V36.
+                    if await self.async_query(GROUP_CAPABILITIES, CAP_FETCH_ABILITIES) != APOLLO_V36_WAKE_ABILITIES:
+                        raise UltimeaCommandError("Apollo wake capability block does not match V36")
+                elif await self.async_query(GROUP_INFO, INFO_FIRMWARE) != b"\x24\x00":
+                    raise UltimeaCommandError("Apollo control requires live V36 firmware")
+                if not self.control_feature_available(feature):
+                    raise UltimeaCommandError("Apollo identity changed during control")
+                if feature is not Feature.POWER:
+                    # No attempt to wake the device implicitly for settings.
+                    if await self.async_query(GROUP_INFO, INFO_POWER) != b"\x01":
+                        raise UltimeaCommandError("Apollo control requires the soundbar to be on")
+                current_volume = None
+                if relative:
+                    raw = await self.async_query(GROUP_INFO, INFO_VOLUME)
+                    if len(raw) != 1:
+                        raise UltimeaCommandError("Apollo current volume is unknown")
+                    current_volume = raw[0]
+                    target = current_volume + delta
+                    if target < 0 or (delta > 0 and target > maximum):
+                        return
+                    if target not in APOLLO_CONTROL_VALUES[Feature.VOLUME]:
+                        raise UltimeaCommandError("Apollo volume step exceeds the tested ceiling")
+                    data = bytes([target])
+                assert data is not None
+                async with self._command_lock:
+                    if (not self.connected or self._client is not client
+                            or self._session_generation != generation
+                            or not self._safe_code_authenticated or not self._write_uuid
+                            or not self.control_feature_available(feature)
+                            or (relative and self.state.raw_volume != current_volume)
+                            or (feature is not Feature.POWER and self.state.power is not True)):
+                        raise UltimeaCommandError("Apollo Bluetooth session changed before control")
+                    future = asyncio.get_running_loop().create_future()
+                    self._pending = (GROUP_CONTROL, command, data, future)
+                    try:
+                        await client.write_gatt_char(
+                            self._write_uuid, build_command(GROUP_CONTROL, command, data),
+                            response=False,
+                        )
+                        await asyncio.wait_for(future, timeout=timeout)
+                    except TimeoutError as err:
+                        raise UltimeaCommandError("Apollo control was not acknowledged") from err
+                    except Exception as err:
+                        if isinstance(err, UltimeaError):
+                            raise
+                        raise UltimeaCommandError(str(err)) from err
+                    finally:
+                        if self._pending and self._pending[3] is future:
+                            self._pending = None
+                        if not future.done():
+                            future.cancel()
+                        elif not future.cancelled():
+                            future.exception()
+
     def x40_live_control_available(self, feature: Feature) -> bool:
         """Verified V18 trial controls require the same live common-v1 session."""
         return (
@@ -681,7 +792,7 @@ class UltimeaDevice(BaseUltimeaDevice):
                     self.state.bluetooth_playing = frame.data[1] == 1
                     return True
                 return False
-        if profile_for_model(self.identity.model) in (F40_PROFILE, X40_PROFILE):
+        if profile_for_model(self.identity.model) in (F40_PROFILE, X40_PROFILE, APOLLO_S40_PRO_PROFILE):
             if frame.command == CMD_SOURCE and len(frame.data) == 1:
                 self.state.raw_source = frame.data[0]
                 self.state.source = decode_source_value(self.identity.model, frame.data[0], info=False)

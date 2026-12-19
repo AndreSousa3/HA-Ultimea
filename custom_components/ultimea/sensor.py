@@ -13,7 +13,7 @@ from .const import ABILITY_FIELD_NAMES, ABILITY_INTEGER_FIELDS, Feature, SoundMo
 from .entity import UltimeaEntity
 from .eq_style import identify_style_preset
 from .protocol import EQ_FREQUENCIES_HZ, EQ_STYLE_PROFILE
-from .profiles import X40_PROFILE, X40_LIVE_WIRE, X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX, X40_VOLUME_INCREASE_CEILING, profile_for_model, source_name_for_model, writable_features_for_model
+from .profiles import APOLLO_S40_PRO_PROFILE, APOLLO_VOLUME_CEILING, X40_PROFILE, X40_LIVE_WIRE, X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX, X40_VOLUME_INCREASE_CEILING, profile_for_model, source_name_for_model
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
@@ -52,13 +52,13 @@ class UltimeaCapabilitiesSensor(UltimeaEntity, SensorEntity):
             "safe_features": sorted(x.value for x in self.device.capabilities.features),
             "readable_features": sorted(x.value for x in self.device.capabilities.features),
             "writable_features": sorted(
-                x.value
-                for x in writable_features_for_model(
-                    self.device.identity.model, self.device.capabilities.features
-                )
+                x.value for x in self.device.capabilities.features
+                if self.device.control_feature_available(x)
             ),
             "model_profile": profile_for_model(self.device.identity.model).key,
         }
+        if profile_for_model(self.device.identity.model) is APOLLO_S40_PRO_PROFILE:
+            attrs["experimental_volume_write_ceiling"] = APOLLO_VOLUME_CEILING
         if profile_for_model(self.device.identity.model) is X40_PROFILE:
             attrs["experimental_volume_step_available"] = self.device.x40_volume_step_available
             attrs["experimental_volume_step_range"] = [X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX]

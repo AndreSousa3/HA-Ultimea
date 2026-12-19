@@ -5,7 +5,7 @@ Thank you for helping! A short capture of the official ULTIMEA app is useful whe
 ## Android: record a short session
 
 1. Enable Developer options (usually **Settings → About phone → Build number**, tap seven times). The exact location varies by manufacturer.
-2. In Developer options, enable **Bluetooth HCI snoop log**, choosing full logging if your phone offers it. Some phones need Bluetooth to be toggled off/on afterwards.
+2. In Developer options, enable **Bluetooth HCI snoop log**, choosing full logging if your phone offers it. Some phones need Bluetooth to be toggled off/on afterwards. If the snoop file is still missing, reboot the Android device after enabling the option; this was necessary on an older Samsung tablet (Apollo S40 Pro contributor).
 3. Close the Home Assistant connection if it prevents the official app connecting (temporarily disable **Keep Bluetooth connection open**, or disable the integration entry). Disconnect unrelated Bluetooth devices if practical.
 4. Open the official ULTIMEA app, connect to the soundbar, and make a short sequence of deliberate changes at comfortable settings: volume up/down, mute/unmute, each available input, each available mode. Pause a few seconds between actions and write down their order. If testing power, do that at the end; some models cannot wake over Bluetooth.
 5. Turn off Bluetooth HCI snoop logging. Retrieve the `btsnoop_hci.log` file (on many modern Android phones, a Developer options **Take bug report** or an `adb bugreport` ZIP includes it under `FS/data/misc/bluetooth/logs/`; names/locations vary). Extract just the HCI log locally. **Do not post the entire bug report**.
