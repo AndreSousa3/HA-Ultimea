@@ -20,7 +20,7 @@ Do not post unredacted Bluetooth addresses, serial numbers, tokens, or unrelated
 
 Protocol additions must be based on observed traffic and then confirmed by a direct write/read test against hardware. Do not submit guessed command IDs or values.
 
-If you can record Android Bluetooth HCI snoop traffic but prefer not to publish the full capture, the offline [capture extractor](scripts/extract-ultimea-snoop.py) can produce a filtered text report. See [capture instructions](docs/BLE_CAPTURE.md). Review the result before sharing it.
+If you can record Android Bluetooth HCI snoop traffic but prefer not to publish the full capture, the offline [capture extractor](scripts/extract-ultimea-snoop.py) can produce a filtered text report. See [capture instructions](docs/BLE_CAPTURE.md). Review the result before sharing it. For remote-only features, use the [physical remote/button and BLE advertisement procedures](docs/BLE_CAPTURE.md#capture-physical-remote-or-soundbar-button-changes). These observations can establish a read path, but never authorize a guessed write.
 
 When adding a command:
 

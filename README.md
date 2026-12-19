@@ -131,7 +131,7 @@ With a persistent connection, supported device notifications update Home Assista
 2. Download diagnostics: **Settings → Devices & services → ULTIMEA → device → ⋮ → Download diagnostics**.
 3. [Open an issue or reply to your model's existing issue](https://github.com/Chreece/HA-Ultimea/issues), including your model, firmware, Home Assistant and integration versions, Bluetooth adapter/proxy, diagnostics, and what works or doesn't. Check that addresses, serial numbers and other private information are redacted.
 
-No programming experience is needed. A simple confirmation that a feature works is genuinely useful. If you're interested in helping add controls, labelled Bluetooth captures from the official app are especially welcome.
+No programming experience is needed. A simple confirmation that a feature works is genuinely useful. If you're interested in helping add controls, see our [Bluetooth capture guide](docs/BLE_CAPTURE.md) for labelled app writes, [physical remote/button notifications and advertisement changes](docs/BLE_CAPTURE.md#capture-physical-remote-or-soundbar-button-changes).
 
 ## Learn more
 
