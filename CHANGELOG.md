@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.19b1
+
+- **Poseidon M20 Pro (#46):** the contributor confirmed the b2 controls work smoothly and captured the missing app mute/unmute SETs (02:0A 00/01). Expose mute while keeping the observed sensor. Confirm a missing echo using exact fresh INFO, not cached state. New mute support awaits the owner's hardware retest.
+- **Skywave X40 (#54):** @TeddyZee confirmed 17 live before/after readback transitions in the V18 fork. Add all five input selections, six sound modes and power off/on (live BLE even during standby); serialize operations and require same-session matching fresh INFO after one write. Never reconnect to write or retry. Wake after BLE has disconnected remains unsupported. Mute stays read-only because the two reported mute trials have ambiguous raw semantics.
+- **X40 relative volume:** expand conservative one-step control to raw 0–20 for downward steps, with increases capped at the tested level 11. Refresh actual volume following mode changes (Night may reduce it to 6). No absolute slider, assumed maximum or arbitrary high-volume increase. The extended range remains experimental.
+- F40: the contributor acknowledged b2; all five sliders were independently confirmed earlier, but an explicit HA Previous Track retest is still welcome.
+- Add sanitized contributor fixtures and regression tests. Thanks to @riesemann, @TeddyZee and @rpi4aosp14-create for the continued hardware testing.
+
 ## 2026.12.18b2
 
 - **Skywave F40 (#47):** Previous Track is now available on Bluetooth input. The labelled V125 capture contains six `02:17 04` requests followed by accepted AVRCP Backward press/release pairs. Like Next, the command is sent only once after confirming the input, without guessing playback state or retrying skips. Thanks to @rpi4aosp14-create for also confirming all five audio sliders in Home Assistant.

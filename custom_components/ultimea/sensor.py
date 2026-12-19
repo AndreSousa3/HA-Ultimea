@@ -13,7 +13,7 @@ from .const import ABILITY_FIELD_NAMES, ABILITY_INTEGER_FIELDS, Feature, SoundMo
 from .entity import UltimeaEntity
 from .eq_style import identify_style_preset
 from .protocol import EQ_FREQUENCIES_HZ, EQ_STYLE_PROFILE
-from .profiles import X40_PROFILE, X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX, profile_for_model, source_name_for_model, writable_features_for_model
+from .profiles import X40_PROFILE, X40_LIVE_WIRE, X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX, X40_VOLUME_INCREASE_CEILING, profile_for_model, source_name_for_model, writable_features_for_model
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
@@ -62,6 +62,11 @@ class UltimeaCapabilitiesSensor(UltimeaEntity, SensorEntity):
         if profile_for_model(self.device.identity.model) is X40_PROFILE:
             attrs["experimental_volume_step_available"] = self.device.x40_volume_step_available
             attrs["experimental_volume_step_range"] = [X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX]
+            attrs["experimental_volume_increase_ceiling"] = X40_VOLUME_INCREASE_CEILING
+            attrs["verified_live_controls"] = sorted(
+                "volume_step" if f is Feature.VOLUME else f.value
+                for f in X40_LIVE_WIRE if self.device.x40_live_control_available(f)
+            )
         for index, value in enumerate(raw):
             if index >= len(ABILITY_FIELD_NAMES):
                 break
