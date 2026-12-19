@@ -54,7 +54,7 @@ SELECTS = (
     UltimeaSelectDescription(
         key="display_brightness", translation_key="display_brightness",
         entity_category=EntityCategory.CONFIG, feature=Feature.BRIGHTNESS,
-        options=[item.value for item in Brightness],
+        options=[item.value for item in Brightness if item is not Brightness.OFF],
         getter=lambda d: d.state.brightness.value if d.state.brightness else None,
         setter=_set_brightness,
     ),
@@ -114,7 +114,7 @@ class UltimeaSelect(UltimeaEntity, SelectEntity):
         self._attr_unique_id = f"{device.identity.serial or device.address}_{description.key}"
         if (description.feature is Feature.BRIGHTNESS
                 and profile_for_model(device.identity.model) is APOLLO_S40_PRO_PROFILE):
-            self._attr_options = [Brightness.LOW.value, Brightness.NORMAL.value]
+            self._attr_options = [item.value for item in Brightness]
         if description.feature is Feature.AUTO_STANDBY and device.capabilities.standby_options:
             supported = {
                 MINUTES_TO_STANDBY[m].value

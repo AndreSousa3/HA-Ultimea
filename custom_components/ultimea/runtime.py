@@ -14,6 +14,8 @@ from homeassistant.core import callback
 
 from .const import (
     CAP_FETCH_ABILITIES,
+    CMD_BRIGHTNESS,
+    Brightness,
     CMD_SOUND_MODE,
     CMD_POWER,
     CMD_SOURCE,
@@ -500,6 +502,14 @@ class UltimeaDevice(BaseUltimeaDevice):
 
         await self._async_apollo_control(feature, command, data, timeout=timeout)
 
+    async def async_set_brightness(self, brightness: Brightness) -> None:
+        if brightness is Brightness.OFF:
+            if profile_for_model(self.identity.model) is not APOLLO_S40_PRO_PROFILE:
+                raise UltimeaCommandError("Display Off is not verified for this model")
+            await self._async_apollo_control(Feature.BRIGHTNESS, CMD_BRIGHTNESS, b"\x00")
+            return
+        await super().async_set_brightness(brightness)
+
     async def async_apollo_adjust_volume(self, delta: int, maximum: int) -> None:
         """One relative step from the live volume, not a stale cached value."""
         if delta not in (-1, 1):
@@ -784,6 +794,11 @@ class UltimeaDevice(BaseUltimeaDevice):
                     raise UltimeaCommandError("Audio level write was not confirmed in the same Bluetooth session")
 
     def _handle_control_frame(self, frame: UltimeaFrame) -> bool:
+        if (profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
+                and frame.command == CMD_BRIGHTNESS and frame.data == b"\x00"):
+            self.state.brightness = Brightness.OFF
+            self.state.screen_on = False
+            return True
         if self._handle_audio_levels(frame, info=False):
             return True
         if profile_for_model(self.identity.model) is F40_PROFILE:
@@ -836,6 +851,11 @@ class UltimeaDevice(BaseUltimeaDevice):
     def _handle_info_frame(self, frame: UltimeaFrame) -> bool:
         """Decode GET responses; unknown modes must not retain stale Style state."""
         data = frame.data
+        if (profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
+                and frame.command == INFO_BRIGHTNESS and data == b"\x00"):
+            self.state.brightness = Brightness.OFF
+            self.state.screen_on = False
+            return True
         if self._handle_audio_levels(frame, info=True):
             return True
         if frame.command == INFO_POWER and data == b"\x00":

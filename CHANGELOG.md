@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.19b3
+
+- **Apollo S40 Pro (#45, U3301 V36/protocol v1):** the contributor confirmed every b2 control on hardware. Add ARC (raw 00, not eARC 10), Optical, mute/unmute, and all six display brightness settings including Off, using exact official-app SET/echo evidence. Keep the existing guarded session, volume ceiling, and read-only status sensors. Display Off does not power off the soundbar; other models retain their existing brightness options.
+- Preserve physical-remote volume, Music mode and LED brightness pushes, with regression replay of the new remote-only trace. No identifiable playback or BassMX command is established; do not expose those writes.
+- Thanks to @Diablec for the three new sanitized captures and hardware confirmations. The new app-backed controls require Home Assistant retesting.
+
 ## 2026.12.19b2
 
 - **Apollo S40 Pro (issue #45, U3301 V36/protocol v1):** add capture-backed power off/on while reachable over BLE, bounded absolute volume and fresh-read relative steps, Bluetooth/AUX/USB selection, all six sound modes, and Low/Normal display brightness. Keep the four confirmed observed sensors. Require the exact acknowledged SET in the checked Bluetooth session; no replay on disconnect or guessed success from cached state.

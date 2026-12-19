@@ -9,18 +9,27 @@ import pytest
 from test_style import code, device_with_peer
 
 CAPTURE = Path(__file__).parent / "fixtures" / "apollo_s40_pro_v36_capture.txt"
-EVENTS = [
-    (words[1], words[2], bytes.fromhex(" ".join(words[4:])))
-    for line in CAPTURE.read_text().splitlines() if not line.startswith("#")
-    for words in [line.split()]
-]
+def read_events(path):
+    return [
+        (words[1], words[2], bytes.fromhex(" ".join(words[4:])))
+        for line in path.read_text().splitlines() if not line.startswith("#")
+        for words in [line.split()]
+    ]
+
+
+EVENTS = read_events(CAPTURE)
+REMAINING_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_remaining_controls.txt"))
+MUTE_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_mute.txt"))
+REMOTE_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_remote.txt"))
 ACKS = {}
-for i, (_, direction, frame) in enumerate(EVENTS):
-    if direction == "APP->BAR" and frame[3] == 2:
-        link, rx_direction, rx = EVENTS[i + 1]
-        assert rx_direction == "BAR->APP" and rx[3:] == frame[3:]
-        assert link == EVENTS[i][0]
-        ACKS[frame] = rx
+for events in (EVENTS, REMAINING_EVENTS, MUTE_EVENTS):
+    for i, (_, direction, frame) in enumerate(events):
+        if direction == "APP->BAR" and frame[3] == 2:
+            link, rx_direction, rx = events[i + 1]
+            assert rx_direction == "BAR->APP" and rx[3:] == frame[3:]
+            assert link == events[i][0]
+            ACKS[frame] = rx
+
 
 
 def apollo_peer(code):
@@ -53,7 +62,7 @@ def apollo_peer(code):
                 peer.rx(2, 3, bytes([vals[1]]))
                 state[7] = bytes([vals[1]])
                 state[15] = bytes([vals[0]])
-            state[{2: 6, 3: 7, 4: 8, 9: 13, 12: 15}[cmd]] = packet[5:-1]
+            state[{2: 6, 3: 7, 4: 8, 9: 13, 10: 14, 12: 15}[cmd]] = packet[5:-1]
         else:
             await original(uuid, packet, response=response)
 
@@ -67,14 +76,17 @@ def test_apollo_fixture_checksums_and_exact_control_profile(code):
     assert code.profiles.APOLLO_V36_WAKE_ABILITIES == next(
         frame[5:-1] for _, direction, frame in EVENTS
         if direction == "BAR->APP" and frame[3:5] == b"\x00\x00")
-    for _, _, frame in EVENTS:
+    assert (len(REMAINING_EVENTS), len(MUTE_EVENTS), len(REMOTE_EVENTS)) == (58, 27, 32)
+    for _, _, frame in EVENTS + REMAINING_EVENTS + MUTE_EVENTS + REMOTE_EVENTS:
         assert frame[-1] == (sum(frame[3:-1]) + 0xaa) & 255
     profile = code.profiles.profile_for_model("Apollo S40 Pro")
     assert set(profile.verified_features) == {
-        c.Feature.POWER, c.Feature.VOLUME, c.Feature.SOURCE, c.Feature.SOUND_MODE, c.Feature.BRIGHTNESS}
-    assert code.profiles.source_options_for_model("Apollo S40 Pro") == ("AUX", "Bluetooth", "USB")
+        c.Feature.POWER, c.Feature.VOLUME, c.Feature.SOURCE, c.Feature.SOUND_MODE, c.Feature.BRIGHTNESS, c.Feature.MUTE}
+    assert code.profiles.source_options_for_model("Apollo S40 Pro") == ("ARC", "Optical", "AUX", "Bluetooth", "USB")
     assert code.profiles.decode_source_value("Apollo S40 Pro", 1, info=True) is c.Source.OPTICAL
-    assert code.profiles.source_value_for_model("Apollo S40 Pro", c.Source.OPTICAL) is None
+    assert code.profiles.source_value_for_model("Apollo S40 Pro", c.Source.OPTICAL) == 1
+    assert code.profiles.source_value_for_model("Apollo S40 Pro", c.Source.EARC) == 0
+    assert code.profiles.decode_source_value("Apollo S40 Pro", 0, info=True) is c.Source.EARC
     for mode in (c.SoundMode.MUSIC, c.SoundMode.VOICE, c.SoundMode.SPORT,
                  c.SoundMode.GAME, c.SoundMode.NIGHT, c.SoundMode.MOVIE):
         v = profile.encode_sound_mode(mode)
@@ -88,14 +100,14 @@ def test_apollo_media_player_and_brightness_capture_replay(code):
         player = code.media_player.UltimeaMediaPlayer(dev, 100)
         flags = code.media_player.MediaPlayerEntityFeature
         assert player.supported_features == (flags.TURN_OFF | flags.TURN_ON |
-            flags.VOLUME_SET | flags.VOLUME_STEP | flags.SELECT_SOURCE | flags.SELECT_SOUND_MODE)
+            flags.VOLUME_SET | flags.VOLUME_STEP | flags.SELECT_SOURCE | flags.SELECT_SOUND_MODE | flags.VOLUME_MUTE)
         assert player._volume_max == 49  # old configured max cannot exceed verified ceiling
         for mode in ("Music", "Voice", "Sport", "Game", "Night", "Movie"):
             await player.async_select_sound_mode(mode)
             assert player.sound_mode == mode
         assert [x for x in peer.trace if x[0] == 2] == [(2, 4, bytes([v])) for v in (2,3,4,6,5,1)]
         assert dev.state.raw_volume == 14  # unsolicited Movie push
-        for name in ("Bluetooth", "AUX", "USB"):
+        for name in ("ARC", "Optical", "Bluetooth", "AUX", "USB"):
             await player.async_select_source(name)
             assert player.source == name
         peer.rx(2, 2, b"\x03")  # USB reverted to AUX, no fake stickiness
@@ -114,18 +126,28 @@ def test_apollo_media_player_and_brightness_capture_replay(code):
         await code.select.async_setup_entry(None, SimpleNamespace(
             runtime_data=SimpleNamespace(device=dev)), entities.extend)
         (brightness,) = entities
-        assert brightness.options == ["low", "normal"]
+        assert brightness.options == ["dim", "low", "medium", "normal", "high", "off"]
         assert brightness.available
-        for option in ("normal", "low"):
+        for option in brightness.options:
             await brightness.async_select_option(option)
             assert brightness.current_option == option
+            assert dev.state.screen_on is (option != "off")
+        assert dev.state.power is True
+        peer.rx(1, 15, b"\x00")
+        assert brightness.current_option == "off"
         peer.rx(2, 12, b"\x01")
-        assert brightness.current_option is None  # automatic Night dim, not a user SET option
+        assert brightness.current_option == "dim"
+        assert dev.state.screen_on is True
+        for muted in (True, False):
+            await player.async_mute_volume(muted)
+            assert player.is_volume_muted is muted
+        assert (2, 10, b"\x00") in peer.trace
+        assert (2, 10, b"\x01") in peer.trace
         await player.async_turn_off()
         assert player.state == "off"
         await player.async_turn_on()
         assert player.state == "on"
-        assert not player.supported_features & flags.VOLUME_MUTE
+        assert not player.supported_features & (flags.PLAY | flags.PAUSE | flags.NEXT_TRACK | flags.PREVIOUS_TRACK)
     asyncio.run(run())
 
 
@@ -133,11 +155,8 @@ def test_apollo_unknown_commands_and_values_never_transmit(code):
     async def run():
         dev, peer, _ = apollo_peer(code)
         for action in (lambda: dev.async_set_volume(50),
-                       lambda: dev.async_set_brightness(code.const.Brightness.HIGH),
-                       lambda: dev.async_set_source(code.const.Source.OPTICAL),
-                       lambda: dev.async_set_source(code.const.Source.EARC),
-                       lambda: dev.async_set_sound_mode(code.const.SoundMode.CUSTOM),
-                       lambda: dev.async_set_mute(True)):
+                       lambda: dev.async_set_source(code.const.Source.HDMI),
+                       lambda: dev.async_set_sound_mode(code.const.SoundMode.CUSTOM)):
             with pytest.raises(code.device.UltimeaCommandError):
                 await action()
         assert not peer.trace
@@ -207,4 +226,47 @@ def test_apollo_wake_after_reconnect_requires_capture_matched_abilities(code):
         with pytest.raises(code.device.UltimeaCommandError, match="capability block"):
             await dev.async_set_power(True)
         assert not any(g == 2 for g,_,_ in peer.trace)
+    asyncio.run(run())
+
+
+def test_apollo_remote_only_pushes_follow_physical_controls(code):
+    dev, peer, _ = apollo_peer(code)
+    dev.state.power = True
+    dev.state.raw_volume = 5
+    dev.state.source = code.const.Source.BLUETOOTH
+    player = code.media_player.UltimeaMediaPlayer(dev, 49)
+    brightness = code.select.UltimeaSelect(dev, code.select.SELECTS[0])
+    # After the first 20 connection/wake/INFO frames, there are only pushes.
+    pushes = REMOTE_EVENTS[20:]
+    assert all(direction == "BAR->APP" and frame[3] == 2
+               for _, direction, frame in pushes)
+    volumes, modes, brightnesses = [], [], []
+    for _, _, frame in pushes:
+        dev._notification(None, bytearray(frame))
+        if frame[4] == 3:
+            volumes.append(dev.state.raw_volume)
+        elif frame[4] == 4:
+            modes.append(player.sound_mode)
+        elif frame[4] == 12:
+            brightnesses.append(brightness.current_option)
+    assert volumes == [4, 5]
+    assert modes == ["Music"]
+    assert brightnesses == ["medium", "normal", "high", "dim", "low",
+                            "medium", "normal", "high", "dim"]
+    assert dev.state.bluetooth_playing is None
+    assert not peer.trace
+
+
+def test_apollo_display_off_does_not_expand_other_model_options(code):
+    async def run():
+        dev, peer = device_with_peer(code, model="Poseidon D80 Boom")
+        brightness = code.select.UltimeaSelect(dev, code.select.SELECTS[0])
+        assert "off" not in brightness.options
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev.async_set_brightness(code.const.Brightness.OFF)
+        assert not peer.trace
+        peer.rx(2, 12, b"\x02")
+        peer.rx(2, 12, b"\x00")
+        assert dev.state.screen_on is False
+        assert brightness.current_option == "low"
     asyncio.run(run())

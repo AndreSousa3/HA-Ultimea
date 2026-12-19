@@ -179,6 +179,7 @@ class Brightness(StrEnum):
     MEDIUM = "medium"
     NORMAL = "normal"
     HIGH = "high"
+    OFF = "off"  # Apollo-specific; do not extend generic wire values.
 
 
 BRIGHTNESS_TO_VALUE: dict[Brightness, int] = {
