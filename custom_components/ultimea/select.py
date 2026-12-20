@@ -24,7 +24,7 @@ from .const import (
 )
 from .device import UltimeaDevice, UltimeaError
 from .entity import UltimeaEntity
-from .profiles import APOLLO_S40_PRO_PROFILE, can_write_feature, profile_for_model
+from .profiles import APOLLO_S40_PRO_PROFILE, APOLLO_STANDBY_VALUES, can_write_feature, profile_for_model
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -115,7 +115,11 @@ class UltimeaSelect(UltimeaEntity, SelectEntity):
         if (description.feature is Feature.BRIGHTNESS
                 and profile_for_model(device.identity.model) is APOLLO_S40_PRO_PROFILE):
             self._attr_options = [item.value for item in Brightness]
-        if description.feature is Feature.AUTO_STANDBY and device.capabilities.standby_options:
+        if (description.feature is Feature.AUTO_STANDBY
+                and profile_for_model(device.identity.model) is APOLLO_S40_PRO_PROFILE):
+            self._attr_options = [option.value for option in Standby
+                                  if STANDBY_TO_MINUTES[option] in APOLLO_STANDBY_VALUES]
+        elif description.feature is Feature.AUTO_STANDBY and device.capabilities.standby_options:
             supported = {
                 MINUTES_TO_STANDBY[m].value
                 for m in device.capabilities.standby_options
@@ -131,7 +135,7 @@ class UltimeaSelect(UltimeaEntity, SelectEntity):
     @property
     def current_option(self) -> str | None:
         current = self.entity_description.getter(self.device)
-        if (self.entity_description.feature is Feature.BRIGHTNESS
+        if (self.entity_description.feature in (Feature.BRIGHTNESS, Feature.AUTO_STANDBY)
                 and profile_for_model(self.device.identity.model) is APOLLO_S40_PRO_PROFILE):
             return current if current in self.options else None
         return current

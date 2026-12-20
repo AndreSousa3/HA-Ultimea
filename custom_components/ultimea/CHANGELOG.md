@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.20b2
+
+- **Apollo S40 Pro (#45):** add capture-backed Prompt sound (None/Low/Medium/High), Screen timeout (5/30/60 seconds/Never) and Automatic standby (15/30/60 minutes, 4/24/48 hours/Never) configuration selectors. The V36/v1 exact-echo guard applies to all writes.
+- Apollo standby uses its own one-byte 02:07 enum, never D80's 02:15 uint16 command. No standby GET is established: show unknown until a valid acknowledged value is observed, then last known state; no fabricated default. Prompt/screen use the confirmed INFO replies. Hardware retest requested.
+- Document the owner's official app volume scale (0–100), signed BassMX display and editable Style-like graph. Preserve the existing raw write ceiling of 49 to avoid untested louder levels and changed automation behavior; no unverified BassMX, EQ or playback writes. Thanks @Diablec for the detailed evidence.
+
 ## 2026.12.20b1
 
 - **Poseidon M20 Pro (#46):** the contributor confirmed the actual 0–31 volume range and Bass/Midrange/Treble (−6 to +6) labels in the app. Cap legacy higher volume scales and device writes at 31. Add a dedicated Mute switch using the existing evidence-backed mute/unmute path; the observed mute binary sensor stays read-only and the media-player action remains supported.

@@ -47,6 +47,7 @@ from .const import (
 from .device import UltimeaCommandError, UltimeaDevice as BaseUltimeaDevice, UltimeaError
 from .profiles import (
     APOLLO_S40_PRO_PROFILE, APOLLO_CONTROL_VALUES, APOLLO_VOLUME_CEILING, APOLLO_V36_WAKE_ABILITIES,
+    APOLLO_CMD_AUTO_STANDBY, APOLLO_STANDBY_VALUES, APOLLO_STANDBY_MINUTES,
     F40_PROFILE, M20_PRO_PROFILE, M20_VOLUME_MAX, X40_PROFILE, X40_LIVE_WIRE, X40_LIVE_VALUES,
     X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX, X40_VOLUME_INCREASE_CEILING,
     LEVEL_CHANNELS, LEVEL_LIMITS, LEVEL_WIRE_FEATURES, can_write_feature,
@@ -561,6 +562,17 @@ class UltimeaDevice(BaseUltimeaDevice):
             return
         await super().async_set_brightness(brightness)
 
+    async def async_set_standby_minutes(self, minutes: int) -> None:
+        if profile_for_model(self.identity.model) is not APOLLO_S40_PRO_PROFILE:
+            await super().async_set_standby_minutes(minutes)
+            return
+        value = APOLLO_STANDBY_VALUES.get(minutes)
+        if value is None:
+            raise UltimeaCommandError("Apollo standby interval is not verified")
+        await self._async_apollo_control(
+            Feature.AUTO_STANDBY, APOLLO_CMD_AUTO_STANDBY, bytes([value]),
+        )
+
     async def async_apollo_adjust_volume(self, delta: int, maximum: int) -> None:
         """One relative step from the live volume, not a stale cached value."""
         if delta not in (-1, 1):
@@ -583,7 +595,7 @@ class UltimeaDevice(BaseUltimeaDevice):
                 or not self.control_feature_available(feature) or spec is None
                 or spec.write is None or command != spec.write.command
                 or (not relative and (data is None or len(data) != 1
-                                     or data[0] not in APOLLO_CONTROL_VALUES[feature]))):
+                                     or data[0] not in APOLLO_CONTROL_VALUES.get(feature, ())))):
             raise UltimeaCommandError("Apollo V36 control or value is not verified")
         async with self._apollo_control_lock:
             with self._connection_activity():
@@ -851,6 +863,13 @@ class UltimeaDevice(BaseUltimeaDevice):
 
     def _handle_control_frame(self, frame: UltimeaFrame) -> bool:
         if (profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
+                and frame.command == APOLLO_CMD_AUTO_STANDBY):
+            if (self.control_feature_available(Feature.AUTO_STANDBY)
+                    and len(frame.data) == 1 and frame.data[0] in APOLLO_STANDBY_MINUTES):
+                self.state.standby_minutes = APOLLO_STANDBY_MINUTES[frame.data[0]]
+                return True
+            return False
+        if (profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
                 and frame.command == CMD_BRIGHTNESS and frame.data == b"\x00"):
             self.state.brightness = Brightness.OFF
             self.state.screen_on = False
@@ -908,6 +927,10 @@ class UltimeaDevice(BaseUltimeaDevice):
         """Decode GET responses; unknown modes must not retain stale Style state."""
         data = frame.data
         if (profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
+                and frame.command == INFO_AUTO_STANDBY):
+            # Do not interpret D80's uint16 read representation on Apollo.
+            return False
+        if (profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
                 and frame.command == INFO_BRIGHTNESS and data == b"\x00"):
             self.state.brightness = Brightness.OFF
             self.state.screen_on = False
@@ -962,6 +985,9 @@ class UltimeaDevice(BaseUltimeaDevice):
             }
             mode_reply = None
             for feature, command in query_for_feature.items():
+                if (feature is Feature.AUTO_STANDBY
+                        and profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE):
+                    continue  # no capture-backed read command yet
                 if (feature is Feature.TONE and profile_for_model(self.identity.model) is M20_PRO_PROFILE
                         and self.state.power is False):
                     continue
