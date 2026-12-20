@@ -43,7 +43,7 @@
       "auto_standby": {"name": "Automatic standby", "state": {"never": "Never", "15_minutes": "15 minutes", "30_minutes": "30 minutes", "60_minutes": "60 minutes", "4_hours": "4 hours", "8_hours": "8 hours", "12_hours": "12 hours", "24_hours": "24 hours", "48_hours": "48 hours"}}
     },
     "number": {"bass": {"name": "Bass"}, "midrange": {"name": "Midrange"}, "treble": {"name": "Treble"}, "surround_level": {"name": "Surround level"}, "height_level": {"name": "Up-firing level"}, "equalizer_band": {"name": "EQ {frequency}"}},
-    "switch": {"xupmix": {"name": "X-Upmix"}},
+    "switch": {"xupmix": {"name": "X-Upmix"}, "mute": {"name": "Mute"}},
     "binary_sensor": {"observed_mute": {"name": "Muted (read-only)"}},
     "sensor": {"capabilities": {"name": "Capabilities"}, "style_band": {"name": "Style {frequency}"}, "observed_volume": {"name": "Observed volume (read-only)"}, "observed_source": {"name": "Input (read-only)"}, "observed_sound_mode": {"name": "Sound mode (read-only)"}},
     "button": {"style_reset": {"name": "Style Reset"}, "style_bass": {"name": "Style Bass"}, "style_rock": {"name": "Style Rock"}, "style_pop": {"name": "Style Pop"}, "style_classical": {"name": "Style Classical"}}

@@ -57,6 +57,7 @@ def code(monkeypatch):
     module('homeassistant.helpers.device_registry', CONNECTION_BLUETOOTH='bluetooth', DeviceInfo=dict)
     module('homeassistant.components.sensor', SensorEntity=type('SensorEntity', (Entity,), {}))
     module('homeassistant.components.binary_sensor', BinarySensorEntity=type('BinarySensorEntity', (Entity,), {}))
+    module('homeassistant.components.switch', SwitchEntity=type('SwitchEntity', (Entity,), {}))
     module('homeassistant.components.button', ButtonEntity=type('ButtonEntity', (Entity,), {}))
     @dataclass(frozen=True, kw_only=True)
     class SelectDescription:
@@ -84,7 +85,7 @@ def code(monkeypatch):
     package.__path__ = [str(COMPONENT)]
     loaded = SimpleNamespace(bluetooth=bt)
     for name in ('const', 'protocol', 'eq_style', 'profiles', 'models', 'device', 'runtime',
-                 'entity', 'sensor', 'binary_sensor', 'button', 'media_player', 'number', 'select'):
+                 'entity', 'sensor', 'binary_sensor', 'button', 'media_player', 'number', 'select', 'switch'):
         fullname = f'_ultimea_style_test.{name}'
         spec = importlib.util.spec_from_file_location(fullname, COMPONENT / f'{name}.py')
         mod = importlib.util.module_from_spec(spec)

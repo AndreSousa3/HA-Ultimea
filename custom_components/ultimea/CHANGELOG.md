@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.20b1
+
+- **Poseidon M20 Pro (#46):** the contributor confirmed the actual 0–31 volume range and Bass/Midrange/Treble (−6 to +6) labels in the app. Cap legacy higher volume scales and device writes at 31. Add a dedicated Mute switch using the existing evidence-backed mute/unmute path; the observed mute binary sensor stays read-only and the media-player action remains supported.
+- Recover missing M20 Pro tone levels after a power cycle using bounded, read-only INFO 01:1B retries on the existing link, and missing-tone fallback on the persistent observed-state poll. Never enable the sliders with invented/default values or send an unverified BassMX write. The owner's reported mute visibility and wake quirk require hardware retesting.
+- **Apollo S40 Pro (#45):** the new remote summary contains only nine omitted startup frames (all before 1.346 s); the Android tablet did not stream the music, so it could not observe the iPhone's separate audio-control link. No new BassMX/playback SET is justified. Explain HA's normalized volume percentage (40% → raw 20 with ceiling 49); don't change the ceiling until the actual app range is confirmed.
+- Thanks to @riesemann and @Diablec for the detailed follow-up reports and capture evidence.
+
 ## 2026.12.19b3
 
 - **Apollo S40 Pro (#45, U3301 V36/protocol v1):** the contributor confirmed every b2 control on hardware. Add ARC (raw 00, not eARC 10), Optical, mute/unmute, and all six display brightness settings including Off, using exact official-app SET/echo evidence. Keep the existing guarded session, volume ceiling, and read-only status sensors. Display Off does not power off the soundbar; other models retain their existing brightness options.

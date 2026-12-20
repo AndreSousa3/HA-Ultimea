@@ -544,8 +544,10 @@ APOLLO_S40_PRO_PROFILE = UltimeaModelProfile(
     power_off_disconnect_fallback=False,
 )
 
-# Issue #46: V17 app captures, max_volume_range=31. The second capture
+# Issue #46: V17 app captures, actual 0–31 volume range and tone labels
+# independently confirmed in the official app. The second capture
 # establishes MUTE SET 00/01; the rest passed the owner's b2 hardware test.
+M20_VOLUME_MAX = 31
 M20_FEATURES = frozenset({
     Feature.POWER, Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE,
     Feature.TONE, Feature.MUTE,
@@ -562,7 +564,7 @@ M20_PRO_PROFILE = UltimeaModelProfile(
     source_control_values=M20_SOURCES,
     source_info_values={v: k for k, v in M20_SOURCES.items()},
     sound_mode_values=STANDARD_MODES,
-    default_volume_max=31,
+    default_volume_max=M20_VOLUME_MAX,
     observed_state_sensors=True,
     poll_observed_state=True,
     power_on_supported=True,
