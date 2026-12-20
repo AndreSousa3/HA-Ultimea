@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 import pytest
 
 from test_style import code, device_with_peer
@@ -270,3 +271,27 @@ def test_apollo_display_off_does_not_expand_other_model_options(code):
         assert dev.state.screen_on is False
         assert brightness.current_option == "low"
     asyncio.run(run())
+
+
+def test_apollo_remote_summary_omissions_are_only_connection_bootstrap():
+    summary = CAPTURE.with_name("apollo_s40_pro_v36_remote_summary.txt").read_text().splitlines()
+    omitted = [line.split() for line in summary if line.startswith("# omitted ")]
+    assert len(omitted) == 9
+    assert all(float(words[2][1:-1]) < 2 for words in omitted)
+    assert [words[5] for words in omitted] == [
+        "00:01", "00:01", "01:02", "01:02",
+        "01:04", "01:04", "01:04", "01:04", "01:19",
+    ]
+    assert [line for line in summary if not line.startswith("#")] == [
+        line for line in CAPTURE.with_name("apollo_s40_pro_v36_remote.txt").read_text().splitlines()
+        if not line.startswith("#")
+    ]
+
+
+def test_apollo_ha_percentage_is_not_raw_volume(code):
+    dev, _, _ = apollo_peer(code)
+    player = code.media_player.UltimeaMediaPlayer(dev, None)
+    assert player._volume_max == 49
+    dev.async_set_volume = AsyncMock()
+    asyncio.run(player.async_set_volume_level(0.40))
+    dev.async_set_volume.assert_awaited_once_with(20)

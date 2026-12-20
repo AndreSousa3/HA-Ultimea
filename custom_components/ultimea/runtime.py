@@ -37,6 +37,7 @@ from .const import (
     INFO_SCREEN_TIMEOUT,
     INFO_SOUND_MODE,
     INFO_SOURCE,
+    INFO_TONE,
     INFO_VOLUME,
     INFO_XUPMIX,
     Feature,
@@ -46,7 +47,7 @@ from .const import (
 from .device import UltimeaCommandError, UltimeaDevice as BaseUltimeaDevice, UltimeaError
 from .profiles import (
     APOLLO_S40_PRO_PROFILE, APOLLO_CONTROL_VALUES, APOLLO_VOLUME_CEILING, APOLLO_V36_WAKE_ABILITIES,
-    F40_PROFILE, X40_PROFILE, X40_LIVE_WIRE, X40_LIVE_VALUES,
+    F40_PROFILE, M20_PRO_PROFILE, M20_VOLUME_MAX, X40_PROFILE, X40_LIVE_WIRE, X40_LIVE_VALUES,
     X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX, X40_VOLUME_INCREASE_CEILING,
     LEVEL_CHANNELS, LEVEL_LIMITS, LEVEL_WIRE_FEATURES, can_write_feature,
     decode_sound_mode_value, decode_source_value, profile_for_model,
@@ -69,6 +70,7 @@ from .protocol import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+_M20_TONE_RETRY_DELAYS = (0.8, 1.5, 3.0)
 
 
 class UltimeaDevice(BaseUltimeaDevice):
@@ -219,12 +221,17 @@ class UltimeaDevice(BaseUltimeaDevice):
                 (Feature.SOURCE, INFO_SOURCE),
                 (Feature.SOUND_MODE, INFO_SOUND_MODE),
             )
+            # Issue #46: power-off clears observed levels. Retry the captured
+            # read-only TONE query while awake only if the cache is missing.
+            if profile_for_model(self.identity.model) is M20_PRO_PROFILE:
+                fields += ((Feature.TONE, INFO_TONE),)
             requested = [(feature, command) for feature, command in fields if self.supports(feature)]
             if not requested:
                 return
             self.observed_poll_attempts += 1
             errors: list[str] = []
             successful = 0
+            power_confirmed_on = False
             # A single readback batch is not allowed to start a new connection
             # after an old peer disappears. Normal recovery handles reconnect.
             with self._connection_activity():
@@ -235,14 +242,24 @@ class UltimeaDevice(BaseUltimeaDevice):
                     ):
                         errors.append("connection_changed")
                         break
+                    if feature is Feature.TONE and (
+                        not power_confirmed_on or not self._m20_tone_read_needed()
+                    ):
+                        continue
                     try:
                         data = await self.async_query(GROUP_INFO, command, timeout=1.5)
-                        if len(data) != 1 or (
-                            feature in (Feature.POWER, Feature.MUTE) and data[0] not in (0, 1)
-                        ):
+                        if feature is Feature.TONE:
+                            valid = self._decode_audio_levels(feature, data, info=True) is not None
+                        else:
+                            valid = len(data) == 1 and (
+                                feature not in (Feature.POWER, Feature.MUTE) or data[0] in (0, 1)
+                            )
+                        if not valid:
                             errors.append(f"{feature.value}: invalid or empty reply")
                         else:
                             successful += 1
+                            if feature is Feature.POWER:
+                                power_confirmed_on = data == b"\x01"
                     except UltimeaError as err:
                         errors.append(f"{feature.value}: {err}")
                 if successful:
@@ -450,6 +467,40 @@ class UltimeaDevice(BaseUltimeaDevice):
                     self._async_delayed_post_power_refresh(), "ULTIMEA post-power refresh")
             return
         await super().async_set_power(enabled)
+
+    async def async_set_volume(self, raw_volume: int) -> None:
+        if (profile_for_model(self.identity.model) is M20_PRO_PROFILE
+                and not 0 <= raw_volume <= M20_VOLUME_MAX):
+            raise UltimeaCommandError("M20 Pro volume is outside the confirmed 0–31 range")
+        await super().async_set_volume(raw_volume)
+
+    def _m20_tone_read_needed(self) -> bool:
+        return (
+            profile_for_model(self.identity.model) is M20_PRO_PROFILE
+            and self.identity.protocol_version == 1
+            and self.transport == TRANSPORT_COMMON
+            and self.state.power is True
+            and self.supports(Feature.TONE)
+            and Feature.TONE not in self.state.audio_levels
+        )
+
+    async def _async_delayed_post_power_refresh(self) -> None:
+        await super()._async_delayed_post_power_refresh()
+        # The first refresh can run before the M20 Pro's tone registers respond.
+        # Retry only INFO, not a guessed BassMX activation or a cached SET.
+        if self._stopping or not self.connected or not self._m20_tone_read_needed():
+            return
+        client, generation = self._client, self._session_generation
+        with self._connection_activity():
+            for delay in _M20_TONE_RETRY_DELAYS:
+                await asyncio.sleep(delay)
+                async with self._sound_mode_lock:
+                    if (self._stopping or not self.connected or self._client is not client
+                            or self._session_generation != generation or not self._m20_tone_read_needed()):
+                        return
+                    await self._async_try_query(INFO_TONE, timeout=1.2)
+                    if not self._m20_tone_read_needed():
+                        return
 
     async def async_bluetooth_playback(self, action: int) -> None:
         """F40 only. Recheck the input after reconnect before forwarding a key."""
@@ -746,6 +797,11 @@ class UltimeaDevice(BaseUltimeaDevice):
             wire = spec.read if info else spec.write
             if frame.command != wire.command or feature not in profile.verified_features or not self.supports(feature):
                 continue
+            if (profile is M20_PRO_PROFILE and feature is Feature.TONE
+                    and self.state.power is False):
+                # Straggling replies while off cannot establish post-wake levels.
+                self.state.audio_levels.pop(feature, None)
+                return True
             values = self._decode_audio_levels(feature, frame.data, info=info)
             if values is not None:
                 self.state.audio_levels[feature] = values
@@ -906,6 +962,9 @@ class UltimeaDevice(BaseUltimeaDevice):
             }
             mode_reply = None
             for feature, command in query_for_feature.items():
+                if (feature is Feature.TONE and profile_for_model(self.identity.model) is M20_PRO_PROFILE
+                        and self.state.power is False):
+                    continue
                 if self.supports(feature):
                     reply = await self._async_try_query(command)
                     if command == INFO_SOUND_MODE:

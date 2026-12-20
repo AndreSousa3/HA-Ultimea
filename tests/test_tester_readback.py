@@ -58,7 +58,8 @@ def test_m20_silent_remote_changes_are_read_from_live_peer(code):
         dev, peer = prepare_poll_device(code)
         # Issue #46 has an initial successful read but no unsolicited remote
         # updates. Simulate new hardware state without emitting any pushes.
-        state = {13: b"\x01", 14: b"\x01", 7: b"\x04", 6: b"\x01", 8: b"\x02"}
+        state = {13: b"\x01", 14: b"\x01", 7: b"\x04", 6: b"\x01", 8: b"\x02",
+                 27: bytes.fromhex("fa0a06fa0a06fa0a060ad80a")}
         original = peer.write_gatt_char
 
         async def read_only_reply(uuid, packet, response=False):
@@ -86,7 +87,8 @@ def test_m20_silent_remote_changes_are_read_from_live_peer(code):
         assert dev.last_observed_poll_success
         assert dev.last_observed_poll_error is None
         assert not any(g == 2 for g, _, _ in peer.trace)
-        assert {cmd for g, cmd, _ in peer.trace if g == 1} == {1, 13, 14, 7, 6, 8}
+        assert {cmd for g, cmd, _ in peer.trace if g == 1} == {1, 13, 14, 7, 6, 8, 27}
+        assert peer.trace.count((1, 27, b"")) == 1  # stop querying known tone values
     asyncio.run(run())
 
 

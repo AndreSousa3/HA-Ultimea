@@ -21,7 +21,7 @@ from .device import UltimeaError
 from .entity import UltimeaEntity
 from .eq_style import identify_style_preset
 from .profiles import (
-    APOLLO_S40_PRO_PROFILE, APOLLO_VOLUME_CEILING, X40_PROFILE,
+    APOLLO_S40_PRO_PROFILE, APOLLO_VOLUME_CEILING, M20_PRO_PROFILE, M20_VOLUME_MAX, X40_PROFILE,
     profile_for_model,
     can_turn_on,
     source_for_name_for_model,
@@ -144,8 +144,11 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
         # Profile can be identified after entity setup (existing nickname entries).
         value = self._configured_volume_max
         maximum = max(1, value if value is not None else default_volume_max_for_model(self.device.identity.model))
-        if profile_for_model(self.device.identity.model) is APOLLO_S40_PRO_PROFILE:
+        profile = profile_for_model(self.device.identity.model)
+        if profile is APOLLO_S40_PRO_PROFILE:
             maximum = min(maximum, APOLLO_VOLUME_CEILING)
+        elif profile is M20_PRO_PROFILE:
+            maximum = min(maximum, M20_VOLUME_MAX)
         return maximum
 
     def _can_write(self, feature: Feature) -> bool:
