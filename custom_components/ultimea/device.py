@@ -63,6 +63,7 @@ from .const import (
 )
 from .models import UltimeaCapabilities, UltimeaIdentity, UltimeaState
 from .profiles import (
+    APOLLO_S40_PRO_PROFILE,
     can_turn_on,
     can_write_feature,
     decode_sound_mode_value,
@@ -845,6 +846,9 @@ class UltimeaDevice:
             (Feature.AUTO_STANDBY, INFO_AUTO_STANDBY, lambda d: len(d) >= 2),
         )
         for feature, command, validator in probes:
+            if profile is APOLLO_S40_PRO_PROFILE and feature is Feature.AUTO_STANDBY:
+                # The Apollo uses a legacy enum SET; no standby GET is captured.
+                continue
             data = await self._async_try_query(command, timeout=0.9)
             if data is not None and validator(data):
                 features.add(feature)
@@ -869,6 +873,9 @@ class UltimeaDevice:
             Feature.AUTO_STANDBY: INFO_AUTO_STANDBY,
         }
         for feature, command in query_for_feature.items():
+            if (feature is Feature.AUTO_STANDBY
+                    and profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE):
+                continue
             if self.supports(feature):
                 await self._async_try_query(command)
         self._async_notify_listeners()

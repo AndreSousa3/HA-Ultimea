@@ -22,8 +22,9 @@ EVENTS = read_events(CAPTURE)
 REMAINING_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_remaining_controls.txt"))
 MUTE_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_mute.txt"))
 REMOTE_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_remote.txt"))
+CONFIG_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_app_config.txt"))
 ACKS = {}
-for events in (EVENTS, REMAINING_EVENTS, MUTE_EVENTS):
+for events in (EVENTS, REMAINING_EVENTS, MUTE_EVENTS, CONFIG_EVENTS):
     for i, (_, direction, frame) in enumerate(events):
         if direction == "APP->BAR" and frame[3] == 2:
             link, rx_direction, rx = events[i + 1]
@@ -39,7 +40,8 @@ def apollo_peer(code):
     dev.identity.protocol_version = 1
     original = peer.write_gatt_char
     state = {1: b"\x01\x00", 5: b"\x24\x00", 6: b"\x01", 7: b"\x0e", 8: b"\x01",
-             13: b"\x01", 14: b"\x01", 15: b"\x02"}
+             13: b"\x01", 14: b"\x01", 15: b"\x02",
+             10: b"\x01", 12: b"\x02"}
     dev._async_create_runtime_task = lambda coro, *a, **k: coro.close()
 
     async def write(uuid, packet, response=False):
@@ -63,7 +65,9 @@ def apollo_peer(code):
                 peer.rx(2, 3, bytes([vals[1]]))
                 state[7] = bytes([vals[1]])
                 state[15] = bytes([vals[0]])
-            state[{2: 6, 3: 7, 4: 8, 9: 13, 10: 14, 12: 15}[cmd]] = packet[5:-1]
+            info = {2: 6, 3: 7, 4: 8, 6: 10, 8: 12, 9: 13, 10: 14, 12: 15}.get(cmd)
+            if info is not None:
+                state[info] = packet[5:-1]
         else:
             await original(uuid, packet, response=response)
 
@@ -78,11 +82,13 @@ def test_apollo_fixture_checksums_and_exact_control_profile(code):
         frame[5:-1] for _, direction, frame in EVENTS
         if direction == "BAR->APP" and frame[3:5] == b"\x00\x00")
     assert (len(REMAINING_EVENTS), len(MUTE_EVENTS), len(REMOTE_EVENTS)) == (58, 27, 32)
-    for _, _, frame in EVENTS + REMAINING_EVENTS + MUTE_EVENTS + REMOTE_EVENTS:
+    assert len(CONFIG_EVENTS) == 60
+    for _, _, frame in EVENTS + REMAINING_EVENTS + MUTE_EVENTS + REMOTE_EVENTS + CONFIG_EVENTS:
         assert frame[-1] == (sum(frame[3:-1]) + 0xaa) & 255
     profile = code.profiles.profile_for_model("Apollo S40 Pro")
     assert set(profile.verified_features) == {
-        c.Feature.POWER, c.Feature.VOLUME, c.Feature.SOURCE, c.Feature.SOUND_MODE, c.Feature.BRIGHTNESS, c.Feature.MUTE}
+        c.Feature.POWER, c.Feature.VOLUME, c.Feature.SOURCE, c.Feature.SOUND_MODE, c.Feature.BRIGHTNESS, c.Feature.MUTE,
+        c.Feature.PROMPT_SOUND, c.Feature.SCREEN_TIMEOUT, c.Feature.AUTO_STANDBY}
     assert code.profiles.source_options_for_model("Apollo S40 Pro") == ("ARC", "Optical", "AUX", "Bluetooth", "USB")
     assert code.profiles.decode_source_value("Apollo S40 Pro", 1, info=True) is c.Source.OPTICAL
     assert code.profiles.source_value_for_model("Apollo S40 Pro", c.Source.OPTICAL) == 1
@@ -126,7 +132,7 @@ def test_apollo_media_player_and_brightness_capture_replay(code):
         entities = []
         await code.select.async_setup_entry(None, SimpleNamespace(
             runtime_data=SimpleNamespace(device=dev)), entities.extend)
-        (brightness,) = entities
+        brightness = next(e for e in entities if e.entity_description.feature is c.Feature.BRIGHTNESS)
         assert brightness.options == ["dim", "low", "medium", "normal", "high", "off"]
         assert brightness.available
         for option in brightness.options:
@@ -295,3 +301,119 @@ def test_apollo_ha_percentage_is_not_raw_volume(code):
     dev.async_set_volume = AsyncMock()
     asyncio.run(player.async_set_volume_level(0.40))
     dev.async_set_volume.assert_awaited_once_with(20)
+
+
+def test_apollo_config_capture_exact_sequences_and_reads(code):
+    c = code.const
+    p = code.profiles.APOLLO_S40_PRO_PROFILE
+    assert p.wire_spec(c.Feature.PROMPT_SOUND).read.command == 0x0A
+    assert p.wire_spec(c.Feature.SCREEN_TIMEOUT).read.command == 0x0C
+    assert p.wire_spec(c.Feature.AUTO_STANDBY).read is None
+    assert p.wire_spec(c.Feature.AUTO_STANDBY).write.command == 0x07
+    expected = {6: [0, 2, 3, 1], 7: [1, 2, 3, 4, 5, 0, 6], 8: [1, 3, 0, 2]}
+    for cmd, values in expected.items():
+        assert [f[5] for _, direction, f in CONFIG_EVENTS
+                if direction == "APP->BAR" and f[3:5] == bytes([2, cmd])] == values
+        assert all(code.protocol.build_command(2, cmd, bytes([v])) in ACKS
+                   for v in values)
+
+
+def test_apollo_config_selects_exact_echo_and_current_state(code):
+    async def run():
+        dev, peer, _ = apollo_peer(code)
+        c = code.const
+        # Ignore irrelevant legacy cached standby options from another format.
+        dev.capabilities.standby_options = (480, 720)
+        entities = []
+        await code.select.async_setup_entry(None, SimpleNamespace(
+            runtime_data=SimpleNamespace(device=dev)), entities.extend)
+        by_feature = {e.entity_description.feature: e for e in entities}
+        prompt = by_feature[c.Feature.PROMPT_SOUND]
+        screen = by_feature[c.Feature.SCREEN_TIMEOUT]
+        standby = by_feature[c.Feature.AUTO_STANDBY]
+        assert all(e.available for e in (prompt, screen, standby))
+        assert standby.options == ["never", "15_minutes", "30_minutes", "60_minutes",
+                                   "4_hours", "24_hours", "48_hours"]
+        assert standby.current_option is None  # no captured standby GET
+        await dev.async_detect_capabilities()
+        await dev.async_refresh_state()
+        assert prompt.current_option == "low"
+        assert screen.current_option == "30_seconds"
+        assert standby.current_option is None
+        assert not any(g == 1 and cmd == c.INFO_AUTO_STANDBY for g, cmd, _ in peer.trace)
+        assert not any(g == 2 for g, _, _ in peer.trace)
+        sequences = [
+            (prompt, ["none", "medium", "high", "low"], 6, [0, 2, 3, 1]),
+            (standby, ["15_minutes", "30_minutes", "60_minutes", "24_hours",
+                       "48_hours", "never", "4_hours"], 7, [1, 2, 3, 4, 5, 0, 6]),
+            (screen, ["5_seconds", "60_seconds", "never", "30_seconds"], 8, [1, 3, 0, 2]),
+        ]
+        for entity, options, cmd, values in sequences:
+            for option, value in zip(options, values, strict=True):
+                await entity.async_select_option(option)
+                assert entity.current_option == option
+                assert [x for x in peer.trace if x[0] == 2][-1] == (2, cmd, bytes([value]))
+        assert not any(g == 2 and cmd == c.CMD_AUTO_STANDBY for g, cmd, _ in peer.trace)
+        assert dev.state.standby_minutes == 240
+        # An unrelated D80 INFO reply and malformed/unsupported Apollo values
+        # cannot change the confirmed setting.
+        peer.rx(1, c.INFO_AUTO_STANDBY, b"\x00\x00")
+        peer.rx(2, 7, b"\x07")
+        peer.rx(2, 7, b"\x01\x00")
+        assert standby.current_option == "4_hours"
+        count = len(peer.trace)
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev.async_set_standby_minutes(480)
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev._async_apollo_control(c.Feature.AUTO_STANDBY, c.CMD_AUTO_STANDBY, b"\x01\x00")
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev._async_apollo_control(c.Feature.AUTO_STANDBY, 7, b"\x07")
+        assert len(peer.trace) == count
+    asyncio.run(run())
+
+
+def test_apollo_config_does_not_guess_standby_on_missing_echo(code):
+    async def run():
+        dev, peer, _ = apollo_peer(code)
+        c = code.const
+        original = peer.write_gatt_char
+        async def missed(uuid, packet, response=False):
+            if packet[3:5] == b"\x02\x07":
+                peer.trace.append((2, 7, packet[5:-1]))
+                return
+            await original(uuid, packet, response=response)
+        peer.write_gatt_char = missed
+        with pytest.raises(code.device.UltimeaCommandError, match="not acknowledged"):
+            await dev._async_apollo_control(c.Feature.AUTO_STANDBY, 7, b"\x06", timeout=0.01)
+        assert dev.state.standby_minutes is None
+        assert [x for x in peer.trace if x[0] == 2] == [(2, 7, b"\x06")]
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("reason", ["wrong_firmware", "wrong_protocol", "standby"])
+def test_apollo_config_writes_require_verified_live_session(code, reason):
+    async def run():
+        dev, peer, state = apollo_peer(code)
+        if reason == "wrong_firmware":
+            state[5] = b"\x25\x00"
+        elif reason == "wrong_protocol":
+            dev.identity.protocol_version = 2
+        else:
+            state[13] = b"\x00"
+        for action in (lambda: dev.async_set_standby_minutes(15),
+                       lambda: dev.async_set_prompt_sound(code.const.PromptSound.LOW),
+                       lambda: dev.async_set_screen_timeout(code.const.ScreenTimeout.SECONDS_5)):
+            with pytest.raises(code.device.UltimeaCommandError):
+                await action()
+        assert not any(g == 2 for g, _, _ in peer.trace)
+    asyncio.run(run())
+
+
+def test_apollo_standby_legacy_mapping_does_not_leak_to_other_models(code):
+    dev, peer = device_with_peer(code, model="Poseidon D80 Boom")
+    assert code.profiles.profile_for_model(dev.identity.model).wire_spec(
+        code.const.Feature.AUTO_STANDBY).write.command == 0x15
+    peer.rx(2, 7, b"\x06")
+    assert dev.state.standby_minutes is None
+    peer.rx(2, 0x15, b"\xf0\x00")
+    assert dev.state.standby_minutes == 240
