@@ -63,9 +63,6 @@ from .const import (
 )
 from .models import UltimeaCapabilities, UltimeaIdentity, UltimeaState
 from .profiles import (
-    APOLLO_INFO_AUTO_STANDBY,
-    APOLLO_S40_PRO_PROFILE,
-    APOLLO_STANDBY_MINUTES,
     can_turn_on,
     can_write_feature,
     decode_sound_mode_value,
@@ -645,11 +642,12 @@ class UltimeaDevice:
     def _handle_info_frame(self, frame: UltimeaFrame) -> bool:
         """Decode zero-payload GET responses used by the official app."""
         data = frame.data
-        if profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE:
-            if frame.command == APOLLO_INFO_AUTO_STANDBY:
+        profile = profile_for_model(self.identity.model)
+        if profile.standby_values:
+            if frame.command == profile.wire_spec(Feature.AUTO_STANDBY).read.command:
                 if (self._apollo_standby_read_supported() and len(data) == 1
-                        and data[0] in APOLLO_STANDBY_MINUTES):
-                    self.state.standby_minutes = APOLLO_STANDBY_MINUTES[data[0]]
+                        and data[0] in profile.standby_minutes):
+                    self.state.standby_minutes = profile.standby_minutes[data[0]]
                     return True
                 return False
             if frame.command == INFO_AUTO_STANDBY:
@@ -770,21 +768,22 @@ class UltimeaDevice:
 
     def _apollo_standby_read_supported(self) -> bool:
         """Only the Apollo S40 Pro V36 common-v1 capture proves this INFO."""
+        profile = profile_for_model(self.identity.model)
         return (
-            profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
-            and self.identity.firmware == "V36" and self.identity.protocol_version == 1
+            bool(profile.standby_values)
+            and profile.control.identity_matches(self.identity.firmware, self.identity.protocol_version, self.transport)
             and self.transport == TRANSPORT_COMMON
         )
 
     def _standby_read_command(self, *, power_confirmed_on: bool) -> int | None:
         """Select the model-specific standby GET, avoiding Apollo reads asleep."""
         profile = profile_for_model(self.identity.model)
-        if profile is not APOLLO_S40_PRO_PROFILE:
+        if not profile.standby_values:
             return INFO_AUTO_STANDBY
         if (not self._apollo_standby_read_supported() or not power_confirmed_on
                 or self.state.power is not True):
             return None
-        return APOLLO_INFO_AUTO_STANDBY
+        return profile.wire_spec(Feature.AUTO_STANDBY).read.command
 
     async def _async_read_model_on_current_transport(self) -> str:
         return decode_ascii(await self.async_query(GROUP_INFO, INFO_MODEL, timeout=1.5))
@@ -883,8 +882,8 @@ class UltimeaDevice:
                 if standby_command is None:
                     continue
                 command = standby_command
-                if profile is APOLLO_S40_PRO_PROFILE:
-                    validator = lambda d: len(d) == 1 and d[0] in APOLLO_STANDBY_MINUTES
+                if profile.standby_values:
+                    validator = lambda d: len(d) == 1 and d[0] in profile.standby_minutes
             data = await self._async_try_query(command, timeout=0.9)
             if feature is Feature.POWER:
                 power_confirmed_on = data == b"\x01"
@@ -972,6 +971,9 @@ class UltimeaDevice:
             raise UltimeaCommandError(
                 f"{feature.value.replace('_', ' ')} write is not verified for this ULTIMEA model"
             )
+        spec = profile_for_model(self.identity.model).wire_spec(feature)
+        if spec is None or spec.write is None or (spec.write.group, spec.write.command) != (GROUP_CONTROL, command):
+            raise UltimeaCommandError("Control command does not match the verified feature mapping")
         try:
             await self._async_request(
                 GROUP_CONTROL,

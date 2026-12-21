@@ -11,9 +11,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from enum import StrEnum
+
+from .eq_style import APOLLO_STYLE_PRESETS, STYLE_PRESETS
 
 from .const import (
     CMD_AUTO_STANDBY,
+    F40_CMD_PLAYBACK,
     CMD_BRIGHTNESS,
     CMD_MUTE,
     CMD_POWER,
@@ -293,6 +297,37 @@ LEVEL_LIMITS = {
 STANDARD_MODES = {m: v for m, v in SOUND_MODE_TO_VALUE.items() if 1 <= v <= 6}
 
 
+class ControlStrategy(StrEnum):
+    """Transaction semantics, shared by any model with the same evidence."""
+
+    STANDARD = "ack_or_readback"
+    GUARDED_ECHO = "guarded_echo"
+    LIVE_READBACK = "live_readback"
+
+
+@dataclass(frozen=True, slots=True)
+class ControlPolicy:
+    strategy: ControlStrategy = ControlStrategy.STANDARD
+    firmware: str | None = None
+    firmware_reply: bytes | None = None
+    protocol_version: int | None = None
+    transport: str | None = None
+    transport_required_features: frozenset[Feature] = frozenset()
+    values: Mapping[Feature, frozenset[int]] = field(default_factory=dict)
+    live_wire: Mapping[Feature, FeatureWireSpec] = field(default_factory=dict)
+    wake_abilities: bytes | None = None
+    volume_trial_range: tuple[int, int] | None = None
+    volume_increase_ceiling: int | None = None
+
+    def identity_matches(self, firmware, version, transport, feature=None) -> bool:
+        return (
+            (self.firmware is None or firmware == self.firmware)
+            and (self.protocol_version is None or version == self.protocol_version)
+            and (self.transport is None or transport == self.transport)
+            and (feature not in self.transport_required_features or transport == TRANSPORT_COMMON)
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class UltimeaModelProfile:
     key: str
@@ -323,6 +358,26 @@ class UltimeaModelProfile:
     # Preserve D80's legacy disconnect fallback. D70's captured ACK is
     # authoritative and must not be replaced by a guessed OFF state.
     power_off_disconnect_fallback: bool = True
+    control: ControlPolicy = field(default_factory=ControlPolicy)
+    # Advanced audio is a common ten-band table; read and edit policy differs.
+    style_presets: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
+    style_select: bool = False
+    full_curve_info_only: bool = False
+    retain_scalar_mode_on_disconnect: bool = False
+    raw_volume_ceiling: int | None = None
+    enforce_raw_volume_ceiling: bool = False
+    unknown_volume_max: bool = False
+    display_off: bool = False
+    standby_values: Mapping[int, int] = field(default_factory=dict)
+    tone_reads_awake_only: bool = False
+    dedicated_mute_switch: bool = False
+    playback_command: int | None = None
+    observed_volume_percentage: bool = False
+
+    @property
+    def standby_minutes(self) -> Mapping[int, int]:
+        return {value: minutes for minutes, value in self.standby_values.items()}
+
 
     def wire_spec(self, feature: Feature) -> FeatureWireSpec | None:
         """Return an explicitly proven wire mapping, never a numeric guess."""
@@ -388,6 +443,7 @@ class UltimeaModelProfile:
 
 D80_BOOM_PROFILE = UltimeaModelProfile(
     key="poseidon_d80_boom",
+    style_presets=STYLE_PRESETS,
     verified=True,
     model_number=VERIFIED_MODEL_NUMBER,
     verified_features=VERIFIED_D80_FEATURES,
@@ -400,6 +456,7 @@ D80_BOOM_PROFILE = UltimeaModelProfile(
 # D80, with X-Upmix explicitly absent. Do not assign the Boom model number.
 D80_PROFILE = UltimeaModelProfile(
     key="poseidon_d80",
+    style_presets=STYLE_PRESETS,
     verified=True,
     verified_features=VERIFIED_D80_FEATURES - {Feature.XUPMIX},
     wire_features={f: spec for f, spec in D80_WIRE_FEATURES.items() if f is not Feature.XUPMIX},
@@ -487,6 +544,7 @@ APK_COMMON_PROFILE = UltimeaModelProfile(
 )
 A40_PROFILE = UltimeaModelProfile(
     key="aura_a40",
+    observed_volume_percentage=True,
     verified=False,
     observed_state_sensors=True,
     # Explicit INFO read mapping only. No feature is proven writable on A40.
@@ -533,6 +591,19 @@ APOLLO_CONTROL_VALUES = {
 }
 APOLLO_S40_PRO_PROFILE = UltimeaModelProfile(
     key="apollo_s40_pro",
+    control=ControlPolicy(
+        strategy=ControlStrategy.GUARDED_ECHO,
+        firmware="V36", firmware_reply=b"\x24\x00", protocol_version=1,
+        transport_required_features=frozenset({Feature.EQUALIZER}),
+        values=APOLLO_CONTROL_VALUES, wake_abilities=APOLLO_V36_WAKE_ABILITIES,
+    ),
+    style_presets=APOLLO_STYLE_PRESETS,
+    style_select=True,
+    full_curve_info_only=True,
+    retain_scalar_mode_on_disconnect=True,
+    raw_volume_ceiling=APOLLO_VOLUME_CEILING,
+    display_off=True,
+    standby_values=APOLLO_STANDBY_VALUES,
     verified=True,
     model_number="U3301",
     verified_features=APOLLO_FEATURES,
@@ -571,6 +642,10 @@ M20_SOURCES = {source: SOURCE_TO_VALUE[source] for source in (
 )}
 M20_PRO_PROFILE = UltimeaModelProfile(
     key="poseidon_m20_pro",
+    raw_volume_ceiling=M20_VOLUME_MAX,
+    enforce_raw_volume_ceiling=True,
+    tone_reads_awake_only=True,
+    dedicated_mute_switch=True,
     verified=True,
     verified_features=M20_FEATURES,
     wire_features={**{f: D80_WIRE_FEATURES[f] for f in M20_FEATURES if f != Feature.TONE},
@@ -618,6 +693,14 @@ X40_LIVE_VALUES = {
 }
 X40_PROFILE = UltimeaModelProfile(
     key="skywave_x40",
+    control=ControlPolicy(
+        strategy=ControlStrategy.LIVE_READBACK,
+        firmware="V18", protocol_version=1, transport=TRANSPORT_COMMON,
+        live_wire=X40_LIVE_WIRE, values=X40_LIVE_VALUES,
+        volume_trial_range=(X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX),
+        volume_increase_ceiling=X40_VOLUME_INCREASE_CEILING,
+    ),
+    unknown_volume_max=True,
     verified=False,
     confirmed_read_features=frozenset({
         Feature.VOLUME, Feature.POWER, Feature.MUTE, Feature.SOUND_MODE, Feature.SOURCE,
@@ -643,6 +726,8 @@ F40_VERIFIED_FEATURES = frozenset({
 })
 F40_PROFILE = UltimeaModelProfile(
     key="skywave_f40",
+    playback_command=F40_CMD_PLAYBACK,
+    source_push_values={0: Source.EARC, 0x10: Source.EARC, 1: Source.OPTICAL, 2: Source.BLUETOOTH, 4: Source.USB},
     verified=True,
     verified_features=F40_VERIFIED_FEATURES,
     wire_features={**{f: spec for f, spec in D80_WIRE_FEATURES.items() if f in F40_VERIFIED_FEATURES},
@@ -661,32 +746,26 @@ F40_PROFILE = UltimeaModelProfile(
 GENERIC_COMMON_PROFILE = UltimeaModelProfile(key="generic_common", verified=False)
 
 
+MODEL_PROFILES = {
+    VERIFIED_MODEL.casefold(): D80_BOOM_PROFILE,
+    POSEIDON_D80_MODEL.casefold(): D80_PROFILE,
+    POSEIDON_D50_MODEL.casefold(): D50_PROFILE,
+    POSEIDON_M100_MODEL.casefold(): M100_PROFILE,
+    POSEIDON_D70_MODEL.casefold(): D70_PROFILE,
+    POSEIDON_M60_MODEL.casefold(): M60_PROFILE,
+    SKYWAVE_F40_MODEL.casefold(): F40_PROFILE,
+    SKYWAVE_X40_MODEL.casefold(): X40_PROFILE,
+    APOLLO_S40_PRO_MODEL.casefold(): APOLLO_S40_PRO_PROFILE,
+    POSEIDON_M20_PRO_MODEL.casefold(): M20_PRO_PROFILE,
+    AURA_A40_MODEL.casefold(): A40_PROFILE,
+    AURA_A60_PRO_MODEL.casefold(): A60_PRO_PROFILE,
+}
+
+
 def profile_for_model(model: str | None) -> UltimeaModelProfile:
     normalized = (model or "").strip().casefold()
-    if normalized == VERIFIED_MODEL.casefold():
-        return D80_BOOM_PROFILE
-    if normalized == POSEIDON_D80_MODEL.casefold():
-        return D80_PROFILE
-    if normalized == POSEIDON_D50_MODEL.casefold():
-        return D50_PROFILE
-    if normalized == POSEIDON_M100_MODEL.casefold():
-        return M100_PROFILE
-    if normalized == POSEIDON_D70_MODEL.casefold():
-        return D70_PROFILE
-    if normalized == POSEIDON_M60_MODEL.casefold():
-        return M60_PROFILE
-    if normalized == SKYWAVE_F40_MODEL.casefold():
-        return F40_PROFILE
-    if normalized == SKYWAVE_X40_MODEL.casefold():
-        return X40_PROFILE
-    if normalized == APOLLO_S40_PRO_MODEL.casefold():
-        return APOLLO_S40_PRO_PROFILE
-    if normalized == POSEIDON_M20_PRO_MODEL.casefold():
-        return M20_PRO_PROFILE
-    if normalized == AURA_A40_MODEL.casefold():
-        return A40_PROFILE
-    if normalized == AURA_A60_PRO_MODEL.casefold():
-        return A60_PRO_PROFILE
+    if normalized in MODEL_PROFILES:
+        return MODEL_PROFILES[normalized]
     if model in APK_EMBEDDED_MODELS:
         return APK_COMMON_PROFILE
     return GENERIC_COMMON_PROFILE
@@ -736,8 +815,6 @@ def decode_source_value(
         return INFO_VALUE_TO_SOURCE.get(value)
     if profile.source_push_values:
         return profile.source_push_values.get(value)
-    if profile is F40_PROFILE and value == 0:
-        return Source.EARC
     if profile.source_control_values:
         return profile.decode_control_source(value)
     return VALUE_TO_SOURCE.get(value)

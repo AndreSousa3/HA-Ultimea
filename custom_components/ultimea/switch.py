@@ -12,7 +12,7 @@ from . import UltimeaRuntimeData
 from .const import Feature
 from .device import UltimeaError
 from .entity import UltimeaEntity
-from .profiles import M20_PRO_PROFILE, can_write_feature, profile_for_model
+from .profiles import can_write_feature, profile_for_model
 
 
 async def async_setup_entry(
@@ -29,7 +29,7 @@ async def async_setup_entry(
         async_add_entities([UltimeaXUpmixSwitch(runtime.device)])
     # Keep the observed mute binary sensor read-only. Offer an explicit
     # switch for the M20 Pro where the media-player mute action was missed.
-    if (profile_for_model(runtime.device.identity.model) is M20_PRO_PROFILE
+    if (profile_for_model(runtime.device.identity.model).dedicated_mute_switch
             and can_write_feature(runtime.device.identity.model, Feature.MUTE,
                                   runtime.device.capabilities.features)):
         async_add_entities([UltimeaMuteSwitch(runtime.device)])

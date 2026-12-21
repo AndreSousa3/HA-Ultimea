@@ -12,7 +12,7 @@ from . import UltimeaRuntimeData
 from .const import Feature
 from .device import UltimeaError
 from .entity import UltimeaEntity
-from .profiles import APOLLO_S40_PRO_PROFILE, LEVEL_CHANNELS, LEVEL_LIMITS, can_write_feature, profile_for_model
+from .profiles import LEVEL_CHANNELS, LEVEL_LIMITS, can_write_feature, profile_for_model
 from .protocol import EQ_CUSTOM_PROFILE, EQ_FREQUENCIES_HZ
 
 
@@ -94,7 +94,7 @@ class UltimeaEqualizerBand(UltimeaEntity, NumberEntity):
 
     @property
     def available(self) -> bool:
-        if profile_for_model(self.device.identity.model) is APOLLO_S40_PRO_PROFILE:
+        if profile_for_model(self.device.identity.model).full_curve_info_only:
             return (super().available and self.device.control_feature_available(Feature.EQUALIZER)
                     and self.device.state.power is True
                     and self.device.state.raw_sound_mode == EQ_CUSTOM_PROFILE
@@ -104,7 +104,7 @@ class UltimeaEqualizerBand(UltimeaEntity, NumberEntity):
 
     @property
     def native_value(self) -> float | None:
-        if (profile_for_model(self.device.identity.model) is APOLLO_S40_PRO_PROFILE
+        if (profile_for_model(self.device.identity.model).full_curve_info_only
                 and not self.available):
             return None
         gains = self.device.state.eq_band_gains_tenths_db
