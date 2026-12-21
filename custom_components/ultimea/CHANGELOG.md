@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.21b3
+
+- **Apollo S40 Pro (#45):** the contributor confirmed automatic standby readback in b2, including HA reload with the soundbar on and an off-state reload followed by wake.
+- Add capture-backed **Custom EQ** (profile 07) and ten editable frequency bands (31 Hz–16 kHz, −6 to +6 dB, 1 dB step). Select the mode explicitly; read the full active curve before editing a single band, preserve the other nine and require an exact full echo on the same verified V36/common-v1 connection. The Style selector and read-only Style sensors remain separate. No ULTIMEA account needed in HA; cloud preset names/storage are not synchronized. Hardware retest requested. Thanks @Diablec!
+
 ## 2026.12.21b2
 
 - **Apollo S40 Pro (#45):** the updated app capture confirms the automatic standby zero-payload INFO 01:0b request and one-byte response 06 (4 hours). Enable the existing standby selector to read the real setting for V36/common-v1 after confirmed power-on, on startup/reconnect/HA wake and after a detected physical wake on the same connection. No guessed default, D80 fallback, new SET, or extra polling. Hardware retest requested.
