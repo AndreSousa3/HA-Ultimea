@@ -506,7 +506,8 @@ APOLLO_VOLUME_CEILING = 100
 # The app reads this ability block before each acknowledged wake.
 APOLLO_V36_WAKE_ABILITIES = bytes.fromhex("0000000001000101010000000101000101")
 APOLLO_BRIGHTNESS_VALUES = frozenset(range(6))
-# Issue #45: legacy single-byte standby enum, distinct from D80's uint16 SET.
+# Issue #45: legacy single-byte standby enum, distinct from D80's uint16 GET/SET.
+APOLLO_INFO_AUTO_STANDBY = 0x0B
 APOLLO_CMD_AUTO_STANDBY = 0x07
 APOLLO_STANDBY_VALUES = {0: 0, 15: 1, 30: 2, 60: 3, 1440: 4, 2880: 5, 240: 6}
 APOLLO_STANDBY_MINUTES = {value: minutes for minutes, value in APOLLO_STANDBY_VALUES.items()}
@@ -538,11 +539,13 @@ APOLLO_S40_PRO_PROFILE = UltimeaModelProfile(
     confirmed_read_features=frozenset({
         Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE, Feature.MUTE,
         Feature.BRIGHTNESS, Feature.POWER, Feature.PROMPT_SOUND, Feature.SCREEN_TIMEOUT,
+        Feature.AUTO_STANDBY,
     }),
     wire_features={
         **{f: D80_WIRE_FEATURES[f] for f in APOLLO_FEATURES - {Feature.AUTO_STANDBY}},
-        # No standby INFO reply is captured. Only the exact SET echo updates state.
-        Feature.AUTO_STANDBY: FeatureWireSpec(write=_control(APOLLO_CMD_AUTO_STANDBY)),
+        Feature.AUTO_STANDBY: FeatureWireSpec(
+            read=_info(APOLLO_INFO_AUTO_STANDBY), write=_control(APOLLO_CMD_AUTO_STANDBY)
+        ),
     },
     source_control_values=APOLLO_SOURCES,
     source_info_values={v: k for k, v in APOLLO_SOURCES.items()},

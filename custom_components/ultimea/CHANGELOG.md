@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.21b2
+
+- **Apollo S40 Pro (#45):** the updated app capture confirms the automatic standby zero-payload INFO 01:0b request and one-byte response 06 (4 hours). Enable the existing standby selector to read the real setting for V36/common-v1 after confirmed power-on, on startup/reconnect/HA wake and after a detected physical wake on the same connection. No guessed default, D80 fallback, new SET, or extra polling. Hardware retest requested.
+- The contributor confirmed the exact HA 0–100 volume mapping and Style selector/frequency sensor updates in b1. Thank you @Diablec!
+
 ## 2026.12.21b1
 
 - **Apollo S40 Pro (#45):** the contributor confirmed every prompt sound, screen timeout and automatic standby option in Home Assistant. App, bar display and exact captured volume SET/echo now agree on 0–100 (including 51, 79 and 100). Default and hard ceiling are now 100; explicit lower maximum settings remain respected. **Review percentage automations**: default HA 40% maps to raw 40 instead of 20; set maximum 49 to preserve the previous mapping. No automatic volume write on update.
