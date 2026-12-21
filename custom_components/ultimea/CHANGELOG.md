@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.21b4
+
+- **Apollo S40 Pro (#45):** fix b3's rejected Custom EQ band and Style preset writes after successful profile selection. The captured 02:04 full profile reply, not the unverified scalar 01:08 readback for profiles 07/08, now authorizes explicit edits. Style preset requests select Style and require the complete table first; Custom EQ requires an already confirmed same-session curve, reselects Custom EQ to retrieve all ten bands, and preserves the other nine. Retain the live V36/v1, power, session and exact write-echo guards. Passive refresh still never activates an unconfirmed profile; persistence after reload requires further evidence if INFO does not report the active advanced mode. Hardware retest requested. Thanks @Diablec!
+
 ## 2026.12.21b3
 
 - **Apollo S40 Pro (#45):** the contributor confirmed automatic standby readback in b2, including HA reload with the soundbar on and an off-state reload followed by wake.
