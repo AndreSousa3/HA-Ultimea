@@ -119,3 +119,19 @@ def test_omitted_summary_works_without_any_allowlisted_frames():
                          omitted_summary=True)
     assert result[2] == "# Exported frames: 0; omitted valid frames: 1"
     assert result[3:] == ["# omitted +0.000s link=1 BAR->APP 01:02 payload_len=16"]
+
+
+def test_candidate_standby_info_exports_only_narrow_numeric_data():
+    tx = frame(0xAA, 1, 0x0B)
+    rx = frame(0xBB, 1, 0x0B, b"\x06")
+    invalid = frame(0xBB, 1, 0x0B, b"\x07")
+    text_payload = frame(0xBB, 1, 0x0B, b"PRIVATE")
+    report = mod.extract(snoop(
+        (0, acl(1, 2, l2cap(0x52, tx))),
+        (1, acl(1, 2, l2cap(0x1B, rx))),
+        (1, acl(1, 2, l2cap(0x1B, invalid))),
+        (1, acl(1, 2, l2cap(0x1B, text_payload))),
+    ))
+    assert report[2] == "# Exported frames: 2; omitted valid frames: 2"
+    assert report[3].endswith(tx.hex(" "))
+    assert report[4].endswith(rx.hex(" "))

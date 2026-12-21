@@ -21,9 +21,12 @@ from .const import (
     ScreenTimeout,
     STANDBY_TO_MINUTES,
     Standby,
+    SoundMode,
 )
 from .device import UltimeaDevice, UltimeaError
 from .entity import UltimeaEntity
+from .eq_style import APOLLO_STYLE_PRESETS, identify_style_preset
+from .protocol import EQ_STYLE_PROFILE
 from .profiles import APOLLO_S40_PRO_PROFILE, APOLLO_STANDBY_VALUES, can_write_feature, profile_for_model
 
 
@@ -48,6 +51,26 @@ async def _set_prompt_sound(device: UltimeaDevice, value: str) -> None:
 
 async def _set_standby(device: UltimeaDevice, value: str) -> None:
     await device.async_set_standby_minutes(STANDBY_TO_MINUTES[Standby(value)])
+
+
+async def _set_style(device: UltimeaDevice, value: str) -> None:
+    await device.async_set_style_preset(value)
+
+
+def _get_apollo_style(device: UltimeaDevice) -> str | None:
+    gains = device.state.eq_band_gains_tenths_db
+    if (device.state.sound_mode is not SoundMode.STYLE
+            or device.state.eq_profile_id != EQ_STYLE_PROFILE or gains is None):
+        return None
+    return identify_style_preset(gains, apollo=True)
+
+
+APOLLO_STYLE_SELECT = UltimeaSelectDescription(
+    key="style_preset", translation_key="style_preset", feature=Feature.STYLE, entity_category=None,
+    options=[name for name in ("flat", "bass", "top", "rock", "right", "classical", "bottom", "pop", "left")
+             if name in APOLLO_STYLE_PRESETS],
+    getter=_get_apollo_style, setter=_set_style,
+)
 
 
 SELECTS = (
@@ -92,10 +115,13 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     runtime: UltimeaRuntimeData = entry.runtime_data
+    descriptions = SELECTS
+    if profile_for_model(runtime.device.identity.model) is APOLLO_S40_PRO_PROFILE:
+        descriptions += (APOLLO_STYLE_SELECT,)
     async_add_entities(
         [
             UltimeaSelect(runtime.device, description)
-            for description in SELECTS
+            for description in descriptions
             if can_write_feature(
                 runtime.device.identity.model,
                 description.feature,

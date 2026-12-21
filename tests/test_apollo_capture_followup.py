@@ -23,12 +23,17 @@ REMAINING_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_remaining_c
 MUTE_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_mute.txt"))
 REMOTE_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_remote.txt"))
 CONFIG_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_app_config.txt"))
+STYLE_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_volume_style.txt"))
 ACKS = {}
-for events in (EVENTS, REMAINING_EVENTS, MUTE_EVENTS, CONFIG_EVENTS):
+for events in (EVENTS, REMAINING_EVENTS, MUTE_EVENTS, CONFIG_EVENTS, STYLE_EVENTS):
     for i, (_, direction, frame) in enumerate(events):
         if direction == "APP->BAR" and frame[3] == 2:
             link, rx_direction, rx = events[i + 1]
-            assert rx_direction == "BAR->APP" and rx[3:] == frame[3:]
+            assert rx_direction == "BAR->APP"
+            if frame[3:6] == b"\x02\x04\x08" and len(frame) == 7:
+                assert rx[3:6] == frame[3:6] and len(rx) == 47
+            else:
+                assert rx[3:] == frame[3:]
             assert link == events[i][0]
             ACKS[frame] = rx
 
@@ -67,7 +72,7 @@ def apollo_peer(code):
                 state[15] = bytes([vals[0]])
             info = {2: 6, 3: 7, 4: 8, 6: 10, 8: 12, 9: 13, 10: 14, 12: 15}.get(cmd)
             if info is not None:
-                state[info] = packet[5:-1]
+                state[info] = packet[5:6] if cmd == 4 else packet[5:-1]
         else:
             await original(uuid, packet, response=response)
 
@@ -82,13 +87,13 @@ def test_apollo_fixture_checksums_and_exact_control_profile(code):
         frame[5:-1] for _, direction, frame in EVENTS
         if direction == "BAR->APP" and frame[3:5] == b"\x00\x00")
     assert (len(REMAINING_EVENTS), len(MUTE_EVENTS), len(REMOTE_EVENTS)) == (58, 27, 32)
-    assert len(CONFIG_EVENTS) == 60
-    for _, _, frame in EVENTS + REMAINING_EVENTS + MUTE_EVENTS + REMOTE_EVENTS + CONFIG_EVENTS:
+    assert len(CONFIG_EVENTS) == len(STYLE_EVENTS) == 60
+    for _, _, frame in EVENTS + REMAINING_EVENTS + MUTE_EVENTS + REMOTE_EVENTS + CONFIG_EVENTS + STYLE_EVENTS:
         assert frame[-1] == (sum(frame[3:-1]) + 0xaa) & 255
     profile = code.profiles.profile_for_model("Apollo S40 Pro")
     assert set(profile.verified_features) == {
         c.Feature.POWER, c.Feature.VOLUME, c.Feature.SOURCE, c.Feature.SOUND_MODE, c.Feature.BRIGHTNESS, c.Feature.MUTE,
-        c.Feature.PROMPT_SOUND, c.Feature.SCREEN_TIMEOUT, c.Feature.AUTO_STANDBY}
+        c.Feature.PROMPT_SOUND, c.Feature.SCREEN_TIMEOUT, c.Feature.AUTO_STANDBY, c.Feature.STYLE}
     assert code.profiles.source_options_for_model("Apollo S40 Pro") == ("ARC", "Optical", "AUX", "Bluetooth", "USB")
     assert code.profiles.decode_source_value("Apollo S40 Pro", 1, info=True) is c.Source.OPTICAL
     assert code.profiles.source_value_for_model("Apollo S40 Pro", c.Source.OPTICAL) == 1
@@ -108,7 +113,7 @@ def test_apollo_media_player_and_brightness_capture_replay(code):
         flags = code.media_player.MediaPlayerEntityFeature
         assert player.supported_features == (flags.TURN_OFF | flags.TURN_ON |
             flags.VOLUME_SET | flags.VOLUME_STEP | flags.SELECT_SOURCE | flags.SELECT_SOUND_MODE | flags.VOLUME_MUTE)
-        assert player._volume_max == 49  # old configured max cannot exceed verified ceiling
+        assert player._volume_max == 100  # owner confirmed full raw range
         for mode in ("Music", "Voice", "Sport", "Game", "Night", "Movie"):
             await player.async_select_sound_mode(mode)
             assert player.sound_mode == mode
@@ -119,7 +124,7 @@ def test_apollo_media_player_and_brightness_capture_replay(code):
             assert player.source == name
         peer.rx(2, 2, b"\x03")  # USB reverted to AUX, no fake stickiness
         assert player.source == "AUX"
-        for raw in (48,49,16,17,16,15):
+        for raw in (48,49,16,17,16,15,0,19,21,20,51,79,100,11,18):
             await dev.async_set_volume(raw)
             assert dev.state.raw_volume == raw
         # Stale cache must not trigger an unintended large jump.
@@ -161,7 +166,7 @@ def test_apollo_media_player_and_brightness_capture_replay(code):
 def test_apollo_unknown_commands_and_values_never_transmit(code):
     async def run():
         dev, peer, _ = apollo_peer(code)
-        for action in (lambda: dev.async_set_volume(50),
+        for action in (lambda: dev.async_set_volume(101),
                        lambda: dev.async_set_source(code.const.Source.HDMI),
                        lambda: dev.async_set_sound_mode(code.const.SoundMode.CUSTOM)):
             with pytest.raises(code.device.UltimeaCommandError):
@@ -294,13 +299,18 @@ def test_apollo_remote_summary_omissions_are_only_connection_bootstrap():
     ]
 
 
-def test_apollo_ha_percentage_is_not_raw_volume(code):
+def test_apollo_ha_percentage_matches_verified_raw_range_and_respects_limits(code):
     dev, _, _ = apollo_peer(code)
     player = code.media_player.UltimeaMediaPlayer(dev, None)
-    assert player._volume_max == 49
+    assert player._volume_max == 100
     dev.async_set_volume = AsyncMock()
     asyncio.run(player.async_set_volume_level(0.40))
-    dev.async_set_volume.assert_awaited_once_with(20)
+    dev.async_set_volume.assert_awaited_once_with(40)
+    limited = code.media_player.UltimeaMediaPlayer(dev, 49)
+    assert limited._volume_max == 49
+    asyncio.run(limited.async_set_volume_level(0.40))
+    assert dev.async_set_volume.await_args.args == (20,)
+    assert code.media_player.UltimeaMediaPlayer(dev, 200)._volume_max == 100
 
 
 def test_apollo_config_capture_exact_sequences_and_reads(code):
@@ -417,3 +427,146 @@ def test_apollo_standby_legacy_mapping_does_not_leak_to_other_models(code):
     assert dev.state.standby_minutes is None
     peer.rx(2, 0x15, b"\xf0\x00")
     assert dev.state.standby_minutes == 240
+
+
+def test_apollo_volume_style_summary_and_standby_metadata():
+    def numeric(path):
+        return [line for line in path.read_text().splitlines() if not line.startswith("#")]
+    assert numeric(CAPTURE.with_name("apollo_s40_pro_v36_volume_style_summary.txt")) == numeric(
+        CAPTURE.with_name("apollo_s40_pro_v36_volume_style.txt"))
+    config_summary = CAPTURE.with_name("apollo_s40_pro_v36_app_config_summary.txt")
+    assert numeric(config_summary) == numeric(CAPTURE.with_name("apollo_s40_pro_v36_app_config.txt"))
+    candidate = [line for line in config_summary.read_text().splitlines()
+                 if line.startswith("# omitted ") and " 01:0b " in line]
+    assert len(candidate) == 2
+    assert [line.split()[-1] for line in candidate] == ["payload_len=0", "payload_len=1"]
+
+
+def test_apollo_style_capture_exact_positions_and_volume(code):
+    tx = [f for _, direction, f in STYLE_EVENTS if direction == "APP->BAR" and f[3:5] == b"\x02\x03"]
+    assert [f[5] for f in tx] == [0,19,21,20,51,79,100,11,11,18]
+    names = ["right", "rock", "top", "bass", "left", "pop", "bottom", "classical", "flat"]
+    curves = [f for _, direction, f in STYLE_EVENTS
+              if direction == "APP->BAR" and f[3:5] == b"\x02\x04" and len(f) == 47]
+    assert len(curves) == 9
+    for name, frame in zip(names, curves, strict=True):
+        payload = code.eq_style.build_style_payload(name, apollo=True)
+        assert frame[5:-1] == payload
+        assert ACKS[frame][5:-1] == payload
+        eq = code.eq_style.parse_d80_profile(payload)
+        assert code.eq_style.identify_style_preset(eq.gains_tenths_db, apollo=True) == name
+
+
+def test_apollo_style_selector_full_echo_and_no_custom_eq(code):
+    async def run():
+        dev, peer, state = apollo_peer(code)
+        c = code.const
+        player = code.media_player.UltimeaMediaPlayer(dev, None)
+        assert "Style" in player.sound_mode_list
+        assert "Custom EQ" not in player.sound_mode_list
+        entities = []
+        entry = SimpleNamespace(runtime_data=SimpleNamespace(device=dev))
+        await code.select.async_setup_entry(None, entry, entities.extend)
+        style = next(e for e in entities if e.entity_description.feature is c.Feature.STYLE)
+        assert len(style.options) == 9 and style.current_option is None
+        await player.async_select_sound_mode("Style")
+        assert player.sound_mode == "Style" and style.current_option == "flat"
+        for name in style.options:
+            await style.async_select_option(name)
+            assert style.current_option == name
+            assert player.extra_state_attributes["style_preset"] == name
+            assert [x for x in peer.trace if x[0] == 2][-1] == (
+                2, 4, code.eq_style.build_style_payload(name, apollo=True))
+        # Confirmed Style is refreshed only while it is actually active.
+        assert state[8] == b"\x08"
+        await dev.async_refresh_state()
+        assert player.sound_mode == "Style"
+        await player.async_select_sound_mode("Music")
+        assert style.current_option is None and dev.state.eq_band_gains_tenths_db is None
+        writes = [x for x in peer.trace if x[0] == 2]
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev.async_read_style(activate=False)
+        assert [x for x in peer.trace if x[0] == 2] == writes
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev.async_set_sound_mode(c.SoundMode.CUSTOM)
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev.async_set_style_preset("invented")
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev._async_apollo_control(c.Feature.STYLE, 4,
+                code.protocol.build_equalizer_payload((10,) * 10, profile=8))
+        assert [x for x in peer.trace if x[0] == 2] == writes
+        await style.async_select_option("right")
+        assert [x for x in peer.trace if x[0] == 2][-2:] == [
+            (2, 4, b"\x08"), (2, 4, code.eq_style.build_style_payload("right", apollo=True))]
+        assert style.current_option == "right"
+        buttons = []
+        await code.button.async_setup_entry(None, entry, buttons.extend)
+        assert not buttons
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("reason", ["wrong_firmware", "wrong_protocol", "standby"])
+def test_apollo_style_guarded_like_other_settings(code, reason):
+    async def run():
+        dev, peer, state = apollo_peer(code)
+        if reason == "wrong_firmware":
+            state[5] = b"\x25\x00"
+        elif reason == "wrong_protocol":
+            dev.identity.protocol_version = 2
+        else:
+            state[13] = b"\x00"
+        for action in (lambda: dev.async_set_style_preset("bass"),
+                       lambda: dev.async_set_sound_mode(code.const.SoundMode.STYLE)):
+            with pytest.raises(code.device.UltimeaCommandError):
+                await action()
+        assert not any(g == 2 for g, _, _ in peer.trace)
+    asyncio.run(run())
+
+
+def test_apollo_style_one_byte_echo_does_not_confirm_activation(code):
+    async def run():
+        dev, peer, _ = apollo_peer(code)
+        original = peer.write_gatt_char
+        async def partial(uuid, packet, response=False):
+            if packet[3:5] == b"\x02\x04":
+                peer.trace.append((2, 4, packet[5:-1]))
+                peer.rx(2, 4, b"\x08")
+                return
+            await original(uuid, packet, response=response)
+        peer.write_gatt_char = partial
+        with pytest.raises(code.device.UltimeaCommandError, match="not acknowledged"):
+            await dev._async_apollo_control(code.const.Feature.STYLE, 4, b"\x08", timeout=0.01)
+        assert dev.state.eq_band_gains_tenths_db is None
+    asyncio.run(run())
+
+
+def test_apollo_extra_style_presets_do_not_leak_to_d80(code):
+    with pytest.raises(ValueError):
+        code.eq_style.build_style_payload("right")
+    assert code.eq_style.identify_style_preset(code.eq_style.APOLLO_STYLE_PRESETS["right"]) is None
+
+
+def test_apollo_style_full_write_requires_active_curve_and_exact_echo(code):
+    async def run():
+        dev, peer, _ = apollo_peer(code)
+        c = code.const
+        payload = code.eq_style.build_style_payload("bass", apollo=True)
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev._async_apollo_control(c.Feature.STYLE, 4, payload, timeout=0.01)
+        assert not any(g == 2 for g, _, _ in peer.trace)
+        await dev.async_set_sound_mode(c.SoundMode.STYLE)
+        original = peer.write_gatt_char
+        async def wrong(uuid, packet, response=False):
+            if packet[3:5] == b"\x02\x04":
+                peer.trace.append((2, 4, packet[5:-1]))
+                peer.rx(2, 4, code.eq_style.build_style_payload("rock", apollo=True))
+                return
+            await original(uuid, packet, response=response)
+        peer.write_gatt_char = wrong
+        with pytest.raises(code.device.UltimeaCommandError, match="not acknowledged"):
+            await dev._async_apollo_control(c.Feature.STYLE, 4, payload, timeout=0.01)
+        # A nonmatching notification can report actual state, but it does not
+        # confirm the requested Bass preset. Never publish requested gains.
+        assert dev.state.eq_band_gains_tenths_db != code.eq_style.APOLLO_STYLE_PRESETS["bass"]
+        assert [x for x in peer.trace if x[0] == 2][-1] == (2, 4, payload)
+    asyncio.run(run())

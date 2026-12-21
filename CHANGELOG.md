@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.21b1
+
+- **Apollo S40 Pro (#45):** the contributor confirmed every prompt sound, screen timeout and automatic standby option in Home Assistant. App, bar display and exact captured volume SET/echo now agree on 0–100 (including 51, 79 and 100). Default and hard ceiling are now 100; explicit lower maximum settings remain respected. **Review percentage automations**: default HA 40% maps to raw 40 instead of 20; set maximum 49 to preserve the previous mapping. No automatic volume write on update.
+- Add capture-backed Style mode and a single nine-position Style preset selector (four corners, four edge midpoints, neutral center). Require live V36/v1 and fresh power-on state; mode selection requires a valid full profile-08 response and preset writes require exact full echoes. Keep all four existing read-only status entities and invalidate Style curves across BLE sessions. No interpolation, arbitrary Custom EQ, BassMX or playback setters. New Style/volume mapping awaits HA retest.
+- The settings summary identifies candidate INFO 01:0b with lengths 0 and 1 but not the payload/response semantics. Update the sanitized capture extractor to include only empty or one-byte 0–6 candidate frames. Keep standby initial value unknown until its actual GET is established.
+- **Poseidon M20 Pro (#46):** the contributor confirmed the dedicated mute switch and tone sliders after power off/on in b2. Document the resolved reports. Thanks @Diablec and @riesemann for the thorough testing!
+
 ## 2026.12.20b2
 
 - **Apollo S40 Pro (#45):** add capture-backed Prompt sound (None/Low/Medium/High), Screen timeout (5/30/60 seconds/Never) and Automatic standby (15/30/60 minutes, 4/24/48 hours/Never) configuration selectors. The V36/v1 exact-echo guard applies to all writes.

@@ -167,5 +167,7 @@ class UltimeaStyleBand(UltimeaEntity, SensorEntity):
         if self.available:
             gains = self.device.state.eq_band_gains_tenths_db
             if gains is not None:
-                attrs["style_preset"] = identify_style_preset(gains) or "custom"
+                attrs["style_preset"] = identify_style_preset(
+                    gains, apollo=profile_for_model(self.device.identity.model) is APOLLO_S40_PRO_PROFILE
+                ) or "custom"
         return attrs

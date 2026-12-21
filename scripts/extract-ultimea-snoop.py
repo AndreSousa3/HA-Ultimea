@@ -94,6 +94,10 @@ def numeric_payload(frame: bytes) -> bool:
     if group == 0 and command == 0:
         return len(data) <= 64 and (not data or all(v <= 100 for v in data))
     if group == 1:
+        if command == 0x0B:
+            # Candidate legacy standby GET observed in Apollo settings page.
+            # Only zero-payload or a single known enum-sized numeric value.
+            return not data or (len(data) == 1 and data[0] <= 6)
         if command in INFO_SHORT:
             return len(data) <= (2 if command in (0x01, 0x05) else 1)
         if command == 0x17:
