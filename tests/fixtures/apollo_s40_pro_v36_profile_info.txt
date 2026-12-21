@@ -1,0 +1,6 @@
+# Issue #45, @Diablec, 2026-12-21b4 HA debug log, issuecomment-7925684239.
+# Exact INFO 01:08 response payloads (no fabricated frame headers/checksums).
+# Style Classic after reload while on.
+08 1f 00 00 00 3e 00 00 00 7d 00 00 00 fa 00 23 00 f4 01 23 00 e8 03 23 00 d0 07 00 00 a0 0f ec ff 40 1f e7 ff 80 3e e7 ff
+# Custom EQ after 1kHz +5dB and 2kHz +3dB edits; others +6dB.
+07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 3c 00 e8 03 32 00 d0 07 1e 00 a0 0f 3c 00 40 1f 3c 00 80 3e 3c 00
