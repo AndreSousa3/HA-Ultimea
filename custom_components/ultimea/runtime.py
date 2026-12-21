@@ -54,7 +54,7 @@ from .profiles import (
     decode_sound_mode_value, decode_source_value, profile_for_model,
     sound_mode_value_for_model, source_value_for_model,
 )
-from .eq_style import build_style_payload, parse_d80_profile
+from .eq_style import APOLLO_STYLE_PRESETS, build_style_payload, parse_d80_profile
 from .protocol import (
     EQ_CUSTOM_PROFILE,
     EQ_FREQUENCIES_HZ,
@@ -309,7 +309,8 @@ class UltimeaDevice(BaseUltimeaDevice):
         # invalidation policy; no session-bound curve can survive disconnect.
         if not preserve_mode:
             self.state.audio_levels.clear()
-        if not preserve_mode or self.supports(Feature.EQUALIZER) or self.supports(Feature.STYLE):
+        if not preserve_mode or (profile_for_model(self.identity.model) is not APOLLO_S40_PRO_PROFILE
+                and (self.supports(Feature.EQUALIZER) or self.supports(Feature.STYLE))):
             self.state.raw_sound_mode = None
             self.state.sound_mode = None
         self._safe_code_authenticated = False
@@ -584,18 +585,26 @@ class UltimeaDevice(BaseUltimeaDevice):
     async def _async_apollo_control(
         self, feature: Feature, command: int, data: bytes | None, *,
         timeout: float = 2.0, delta: int | None = None, maximum: int = APOLLO_VOLUME_CEILING,
-    ) -> None:
+        style_require_active: bool = False,
+    ) -> UltimeaFrame | None:
         # The app capture includes exact echoes for every supported SET.
         # Require the V36/v1 session and one matching echo, never a cached
         # state or a retry/reconnect after sending. Connecting *before* a
         # power-on SET is allowed: the app demonstrated that on link 2/3.
         spec = APOLLO_S40_PRO_PROFILE.wire_spec(feature)
         relative = feature is Feature.VOLUME and delta in (-1, 1) and data is None
+        style_select = feature is Feature.STYLE and data == bytes([EQ_STYLE_PROFILE])
+        if feature is Feature.STYLE:
+            valid_value = style_select or any(
+                data == build_style_payload(preset, apollo=True) for preset in APOLLO_STYLE_PRESETS
+            )
+        else:
+            valid_value = data is not None and len(data) == 1 and data[0] in APOLLO_CONTROL_VALUES.get(feature, ())
         if (profile_for_model(self.identity.model) is not APOLLO_S40_PRO_PROFILE
                 or not self.control_feature_available(feature) or spec is None
                 or spec.write is None or command != spec.write.command
-                or (not relative and (data is None or len(data) != 1
-                                     or data[0] not in APOLLO_CONTROL_VALUES.get(feature, ())))):
+                or (not relative and not valid_value)
+                or (style_require_active and not style_select)):
             raise UltimeaCommandError("Apollo V36 control or value is not verified")
         async with self._apollo_control_lock:
             with self._connection_activity():
@@ -618,6 +627,9 @@ class UltimeaDevice(BaseUltimeaDevice):
                     # No attempt to wake the device implicitly for settings.
                     if await self.async_query(GROUP_INFO, INFO_POWER) != b"\x01":
                         raise UltimeaCommandError("Apollo control requires the soundbar to be on")
+                if style_require_active:
+                    if await self.async_query(GROUP_INFO, INFO_SOUND_MODE) != bytes([EQ_STYLE_PROFILE]):
+                        raise UltimeaCommandError("Apollo Style is not confirmed active")
                 current_volume = None
                 if relative:
                     raw = await self.async_query(GROUP_INFO, INFO_VOLUME)
@@ -637,16 +649,29 @@ class UltimeaDevice(BaseUltimeaDevice):
                             or not self._safe_code_authenticated or not self._write_uuid
                             or not self.control_feature_available(feature)
                             or (relative and self.state.raw_volume != current_volume)
+                            or (style_require_active and self.state.raw_sound_mode != EQ_STYLE_PROFILE)
+                            or (feature is Feature.STYLE and not style_select
+                                and (self.state.raw_sound_mode != EQ_STYLE_PROFILE
+                                     or self.state.eq_profile_id != EQ_STYLE_PROFILE
+                                     or self.state.eq_band_gains_tenths_db is None))
                             or (feature is not Feature.POWER and self.state.power is not True)):
                         raise UltimeaCommandError("Apollo Bluetooth session changed before control")
+                    if feature is Feature.STYLE:
+                        self._clear_profile_curve()
                     future = asyncio.get_running_loop().create_future()
-                    self._pending = (GROUP_CONTROL, command, data, future)
+                    self._pending = (GROUP_CONTROL, command, None if style_select else data, future)
+                    if style_select:
+                        self._profile_reply_expected = EQ_STYLE_PROFILE
                     try:
                         await client.write_gatt_char(
                             self._write_uuid, build_command(GROUP_CONTROL, command, data),
                             response=False,
                         )
-                        await asyncio.wait_for(future, timeout=timeout)
+                        frame = await asyncio.wait_for(future, timeout=timeout)
+                        if (not self.connected or self._client is not client
+                                or self._session_generation != generation):
+                            raise UltimeaCommandError("Apollo Bluetooth session changed before acknowledgement")
+                        return frame
                     except TimeoutError as err:
                         raise UltimeaCommandError("Apollo control was not acknowledged") from err
                     except Exception as err:
@@ -654,6 +679,8 @@ class UltimeaDevice(BaseUltimeaDevice):
                             raise
                         raise UltimeaCommandError(str(err)) from err
                     finally:
+                        if style_select:
+                            self._profile_reply_expected = None
                         if self._pending and self._pending[3] is future:
                             self._pending = None
                         if not future.done():
@@ -913,7 +940,10 @@ class UltimeaDevice(BaseUltimeaDevice):
             eq = parse_d80_profile(frame.data)
             if eq is not None:
                 feature = Feature.STYLE if eq.profile == EQ_STYLE_PROFILE else Feature.EQUALIZER
-                if not self.supports(feature):
+                if not self.supports(feature) or (
+                    profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
+                    and not self.control_feature_available(feature)
+                ):
                     return False
                 self._apply_custom_profile(eq.profile, eq.gains_tenths_db)
                 return True
@@ -1036,6 +1066,19 @@ class UltimeaDevice(BaseUltimeaDevice):
         feature = {EQ_CUSTOM_PROFILE: Feature.EQUALIZER, EQ_STYLE_PROFILE: Feature.STYLE}.get(profile)
         if feature is None or not self.supports(feature):
             raise UltimeaCommandError("Custom profile is not hardware-verified on this device")
+        if profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE:
+            if feature is not Feature.STYLE:
+                raise UltimeaCommandError("Apollo Custom EQ is not verified")
+            frame = await self._async_apollo_control(
+                Feature.STYLE, CMD_SOUND_MODE, bytes([EQ_STYLE_PROFILE]),
+                style_require_active=not activate, timeout=2.5,
+            )
+            eq = parse_d80_profile(frame.data) if frame is not None else None
+            if eq is None or eq.profile != EQ_STYLE_PROFILE:
+                raise UltimeaCommandError("Apollo did not return a valid Style curve")
+            self._apply_custom_profile(eq.profile, eq.gains_tenths_db)
+            self._async_notify_listeners()
+            return eq.gains_tenths_db
         await self.async_ensure_connected()
         generation = self._session_generation
         if not activate:
@@ -1070,8 +1113,31 @@ class UltimeaDevice(BaseUltimeaDevice):
         """Apply a labelled captured curve; acknowledge the entire 41-byte echo."""
         if not self.supports(Feature.STYLE):
             raise UltimeaCommandError("Style is not hardware-verified on this device")
-        payload = build_style_payload(preset)
+        apollo = profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
+        try:
+            payload = build_style_payload(preset, apollo=apollo)
+        except ValueError as err:
+            raise UltimeaCommandError(str(err)) from err
         async with self._sound_mode_lock:
+            if apollo:
+                # The capture first selected Style (08) and then edited it.
+                # If we lack a current-session curve, select it explicitly
+                # before the requested preset rather than assuming a full
+                # curve write can change an ordinary sound mode.
+                with self._connection_activity():
+                    if (not self.connected or self.state.raw_sound_mode != EQ_STYLE_PROFILE
+                            or self.state.eq_profile_id != EQ_STYLE_PROFILE
+                            or self.state.eq_band_gains_tenths_db is None):
+                        await self._async_read_profile_locked(EQ_STYLE_PROFILE, activate=True)
+                    frame = await self._async_apollo_control(
+                        Feature.STYLE, CMD_SOUND_MODE, payload, timeout=2.5,
+                    )
+                eq = parse_d80_profile(frame.data) if frame is not None else None
+                if eq is None or eq.profile != EQ_STYLE_PROFILE:
+                    raise UltimeaCommandError("Apollo Style curve was not confirmed")
+                self._apply_custom_profile(eq.profile, eq.gains_tenths_db)
+                self._async_notify_listeners()
+                return
             await self.async_ensure_connected()
             generation = self._session_generation
             self._clear_profile_curve()

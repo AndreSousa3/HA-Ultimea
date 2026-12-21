@@ -40,6 +40,7 @@
       "display_brightness": {"name": "Display brightness", "state": {"dim": "Dim", "low": "Low", "medium": "Medium", "normal": "Normal", "high": "High", "off": "Off"}},
       "screen_timeout": {"name": "Screen timeout", "state": {"never": "Never", "5_seconds": "5 seconds", "30_seconds": "30 seconds", "60_seconds": "60 seconds"}},
       "prompt_sound": {"name": "Prompt sound", "state": {"none": "None", "low": "Low", "medium": "Medium", "high": "High"}},
+      "style_preset": {"name": "Style preset", "state": {"flat": "Center / Flat", "bass": "Bass", "top": "Top", "rock": "Rock", "right": "Right", "classical": "Classic", "bottom": "Bottom", "pop": "Pop", "left": "Left"}},
       "auto_standby": {"name": "Automatic standby", "state": {"never": "Never", "15_minutes": "15 minutes", "30_minutes": "30 minutes", "60_minutes": "60 minutes", "4_hours": "4 hours", "8_hours": "8 hours", "12_hours": "12 hours", "24_hours": "24 hours", "48_hours": "48 hours"}}
     },
     "number": {"bass": {"name": "Bass"}, "midrange": {"name": "Midrange"}, "treble": {"name": "Treble"}, "surround_level": {"name": "Surround level"}, "height_level": {"name": "Up-firing level"}, "equalizer_band": {"name": "EQ {frequency}"}},

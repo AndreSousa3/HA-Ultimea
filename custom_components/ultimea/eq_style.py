@@ -1,4 +1,4 @@
-"""Captured D80 Style curves; no inferred XY interpolation or neutral fallback."""
+"""Captured model-specific Style curves; no inferred XY interpolation or neutral fallback."""
 
 from __future__ import annotations
 
@@ -27,18 +27,31 @@ STYLE_PRESETS = MappingProxyType({
 })
 
 
-def build_style_payload(preset: str) -> bytes:
+# Issue #45, U3301 V36: explicitly ordered nine app graph positions, each
+# acknowledged as a complete profile 08 curve. Four corners/center match D80;
+# the four edge midpoints are not assumed on other models.
+APOLLO_STYLE_PRESETS = MappingProxyType({
+    **STYLE_PRESETS,
+    "right": (30, 20, -15, 45, 10, 25, 15, 15, 15, 15),
+    "top": (50, 40, 0, 25, -10, -10, -5, 0, 25, 25),
+    "left": (50, 45, 25, 0, -10, -20, -20, 0, 20, 25),
+    "bottom": (20, 20, 10, 20, 10, 20, 10, 15, 10, 10),
+})
+
+
+def build_style_payload(preset: str, *, apollo: bool = False) -> bytes:
     """Build exactly one recorded Style curve; reject unknown names."""
     try:
-        gains = STYLE_PRESETS[preset]
+        gains = (APOLLO_STYLE_PRESETS if apollo else STYLE_PRESETS)[preset]
     except KeyError as err:
         raise ValueError(f"Unknown ULTIMEA Style preset: {preset}") from err
     return build_equalizer_payload(gains, profile=EQ_STYLE_PROFILE)
 
 
-def identify_style_preset(gains: tuple[int, ...]) -> str | None:
+def identify_style_preset(gains: tuple[int, ...], *, apollo: bool = False) -> str | None:
     """Name exact captured curves only; never guess from a nearest curve."""
-    return next((name for name, curve in STYLE_PRESETS.items() if gains == curve), None)
+    presets = APOLLO_STYLE_PRESETS if apollo else STYLE_PRESETS
+    return next((name for name, curve in presets.items() if gains == curve), None)
 
 
 def parse_d80_profile(data: bytes) -> UltimeaEqualizerPayload | None:

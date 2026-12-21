@@ -270,7 +270,9 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
         if self.device.state.sound_mode is SoundMode.STYLE:
             gains = self.device.state.eq_band_gains_tenths_db
             if self.device.state.eq_profile_id == 0x08 and gains is not None:
-                attrs["style_preset"] = identify_style_preset(gains) or "custom"
+                attrs["style_preset"] = identify_style_preset(
+                    gains, apollo=profile_for_model(self.device.identity.model) is APOLLO_S40_PRO_PROFILE
+                ) or "custom"
         if self.device.transport:
             attrs["ble_transport"] = self.device.transport
         if self.device.identity.profile:
