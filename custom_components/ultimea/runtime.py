@@ -620,6 +620,7 @@ class UltimeaDevice(BaseUltimeaDevice):
         self, feature: Feature, command: int, data: bytes | None, *,
         timeout: float = 2.0, delta: int | None = None, maximum: int = APOLLO_VOLUME_CEILING,
         profile_require_active: bool = False,
+        profile_require_curve: bool = False,
         expected_custom_curve: tuple[int, ...] | None = None,
         expected_custom_generation: int | None = None,
     ) -> UltimeaFrame | None:
@@ -653,7 +654,8 @@ class UltimeaDevice(BaseUltimeaDevice):
                 or not self.control_feature_available(feature) or spec is None
                 or spec.write is None or command != spec.write.command
                 or (not relative and not valid_value)
-                or (profile_require_active and not profile_select)):
+                or ((profile_require_active or profile_require_curve) and not profile_select)
+                or (profile_require_active and profile_require_curve)):
             raise UltimeaCommandError("Apollo V36 control or value is not verified")
         async with self._apollo_control_lock:
             with self._connection_activity():
@@ -679,10 +681,19 @@ class UltimeaDevice(BaseUltimeaDevice):
                     # No attempt to wake the device implicitly for settings.
                     if await self.async_query(GROUP_INFO, INFO_POWER) != b"\x01":
                         raise UltimeaCommandError("Apollo control requires the soundbar to be on")
-                require_active = profile_id is not None and (profile_require_active or not profile_select)
-                if require_active:
-                    if await self.async_query(GROUP_INFO, INFO_SOUND_MODE) != bytes([profile_id]):
+                # The ordinary INFO mode register was only captured for modes
+                # 1–6. On hardware in b3 it did not confirm Custom/Style even
+                # after a successful full profile response. Use that response
+                # instead for explicit user edits on the current session.
+                # Passive refresh still requires matching INFO before sending
+                # a selector, since selecting another profile changes sound.
+                if profile_require_active:
+                    mode = await self.async_query(GROUP_INFO, INFO_SOUND_MODE)
+                    if mode != bytes([profile_id]):
+                        _LOGGER.debug("Apollo profile %02x passive read skipped: INFO 01:08=%s",
+                                      profile_id, mode.hex(" "))
                         raise UltimeaCommandError("Apollo sound profile is not confirmed active")
+                require_curve = profile_id is not None and (profile_require_curve or not profile_select)
                 current_volume = None
                 if relative:
                     raw = await self.async_query(GROUP_INFO, INFO_VOLUME)
@@ -702,9 +713,9 @@ class UltimeaDevice(BaseUltimeaDevice):
                             or not self._safe_code_authenticated or not self._write_uuid
                             or not self.control_feature_available(feature)
                             or (relative and self.state.raw_volume != current_volume)
-                            or (require_active and self.state.raw_sound_mode != profile_id)
-                            or (profile_id is not None and not profile_select
-                                and (self.state.eq_profile_id != profile_id
+                            or ((profile_require_active or require_curve)
+                                and self.state.raw_sound_mode != profile_id)
+                            or (require_curve and (self.state.eq_profile_id != profile_id
                                      or self.state.eq_band_gains_tenths_db is None))
                             or (feature is Feature.EQUALIZER and not profile_select
                                 and (self.state.eq_band_gains_tenths_db != expected_custom_curve
@@ -1082,6 +1093,9 @@ class UltimeaDevice(BaseUltimeaDevice):
                         power_confirmed_on = reply == b"\x01"
                     if command == INFO_SOUND_MODE:
                         mode_reply = reply
+                        if profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE:
+                            _LOGGER.debug("Apollo INFO 01:08 mode readback: %s",
+                                          reply.hex(" ") if reply is not None else "no reply")
 
             if mode_reply is None or len(mode_reply) != 1:
                 self._clear_profile_curve()
@@ -1118,7 +1132,8 @@ class UltimeaDevice(BaseUltimeaDevice):
                 return
             await super().async_set_sound_mode(mode)
 
-    async def _async_read_profile_locked(self, profile: int, *, activate: bool) -> tuple[int, ...]:
+    async def _async_read_profile_locked(self, profile: int, *, activate: bool,
+                                         reselect_confirmed: bool = False) -> tuple[int, ...]:
         """Read/select a profile while holding the sound-mode operation lock."""
         feature = {EQ_CUSTOM_PROFILE: Feature.EQUALIZER, EQ_STYLE_PROFILE: Feature.STYLE}.get(profile)
         if feature is None or not self.supports(feature):
@@ -1126,7 +1141,8 @@ class UltimeaDevice(BaseUltimeaDevice):
         if profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE:
             frame = await self._async_apollo_control(
                 feature, CMD_SOUND_MODE, bytes([profile]),
-                profile_require_active=not activate, timeout=2.5,
+                profile_require_active=not activate and not reselect_confirmed,
+                profile_require_curve=reselect_confirmed, timeout=2.5,
             )
             eq = parse_d80_profile(frame.data) if frame is not None else None
             if eq is None or eq.profile != profile:
@@ -1175,15 +1191,11 @@ class UltimeaDevice(BaseUltimeaDevice):
             raise UltimeaCommandError(str(err)) from err
         async with self._sound_mode_lock:
             if apollo:
-                # The capture first selected Style (08) and then edited it.
-                # If we lack a current-session curve, select it explicitly
-                # before the requested preset rather than assuming a full
-                # curve write can change an ordinary sound mode.
+                # A preset request explicitly selects Style. Follow the
+                # captured selector/full-curve reply then full-table write,
+                # without relying on an unverified scalar mode readback.
                 with self._connection_activity():
-                    if (not self.connected or self.state.raw_sound_mode != EQ_STYLE_PROFILE
-                            or self.state.eq_profile_id != EQ_STYLE_PROFILE
-                            or self.state.eq_band_gains_tenths_db is None):
-                        await self._async_read_profile_locked(EQ_STYLE_PROFILE, activate=True)
+                    await self._async_read_profile_locked(EQ_STYLE_PROFILE, activate=True)
                     frame = await self._async_apollo_control(
                         Feature.STYLE, CMD_SOUND_MODE, payload, timeout=2.5,
                     )
@@ -1229,7 +1241,12 @@ class UltimeaDevice(BaseUltimeaDevice):
                     # without activating Custom EQ if another mode is selected.
                     await self.async_ensure_connected()
                     generation = self._session_generation
-                    gains = await self._async_read_profile_locked(EQ_CUSTOM_PROFILE, activate=False)
+                    if (self.state.raw_sound_mode != EQ_CUSTOM_PROFILE
+                            or self.state.eq_profile_id != EQ_CUSTOM_PROFILE
+                            or self.state.eq_band_gains_tenths_db is None):
+                        raise UltimeaCommandError("Select Custom EQ before changing EQ bands")
+                    gains = await self._async_read_profile_locked(
+                        EQ_CUSTOM_PROFILE, activate=False, reselect_confirmed=True)
                     if generation != self._session_generation:
                         raise UltimeaCommandError("Apollo Custom EQ Bluetooth session changed")
                     updated = list(gains)

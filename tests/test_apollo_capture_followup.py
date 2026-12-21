@@ -51,7 +51,8 @@ def apollo_peer(code):
     state = {1: b"\x01\x00", 5: b"\x24\x00", 6: b"\x01", 7: b"\x0e", 8: b"\x01",
              13: b"\x01", 14: b"\x01", 15: b"\x02",
              10: b"\x01", 11: b"\x06", 12: b"\x02",
-             "custom_curve": code.protocol.build_equalizer_payload((0,) * 10)}
+             "custom_curve": code.protocol.build_equalizer_payload((0,) * 10),
+             "style_curve": code.eq_style.build_style_payload("flat", apollo=True)}
     dev._async_create_runtime_task = lambda coro, *a, **k: coro.close()
 
     async def write(uuid, packet, response=False):
@@ -67,18 +68,19 @@ def apollo_peer(code):
         elif group == 2:
             packet = bytes(packet)
             peer.trace.append((group, cmd, packet[5:-1]))
-            if cmd == 4 and packet[5] == 7:
+            if cmd == 4 and packet[5] in (7, 8):
                 # The peer stores the last table; selection reads it, never
                 # resets it. Replay captured echoes and simulate other valid edits.
                 data = packet[5:-1]
+                key = "custom_curve" if packet[5] == 7 else "style_curve"
                 if len(data) == 41:
-                    state["custom_curve"] = data
+                    state[key] = data
                     if packet in ACKS:
                         dev._notification(None, bytearray(ACKS[packet]))
                     else:
                         peer.rx(2, 4, data)
                 else:
-                    peer.rx(2, 4, state["custom_curve"])
+                    peer.rx(2, 4, state[key])
             else:
                 dev._notification(None, bytearray(ACKS[packet]))
             # Raw captured Night/Movie mode pushes: no compensating SET.
@@ -89,7 +91,7 @@ def apollo_peer(code):
                 state[7] = bytes([vals[1]])
                 state[15] = bytes([vals[0]])
             info = {2: 6, 3: 7, 4: 8, 6: 10, 7: 11, 8: 12, 9: 13, 10: 14, 12: 15}.get(cmd)
-            if info is not None:
+            if info is not None and not (info == 8 and state.get("fixed_mode_info")):
                 state[info] = packet[5:6] if cmd == 4 else packet[5:-1]
         else:
             await original(uuid, packet, response=response)
@@ -739,7 +741,7 @@ def test_apollo_custom_eq_entities_and_fresh_current_curve(code):
         await player.async_select_sound_mode("Style")
         assert all(not e.available and e.native_value is None for e in entities)
         count = len([x for x in peer.trace if x[0] == 2])
-        with pytest.raises(code.device.UltimeaCommandError, match="not confirmed active"):
+        with pytest.raises(code.device.UltimeaCommandError, match="Select Custom EQ"):
             await dev.async_set_eq_band(0, 20)
         assert len([x for x in peer.trace if x[0] == 2]) == count
         await player.async_select_sound_mode("Custom EQ")
@@ -748,6 +750,72 @@ def test_apollo_custom_eq_entities_and_fresh_current_curve(code):
         assert all(not e.available and e.native_value is None for e in entities)
         await dev.async_refresh_state()
         assert entities[3].native_value == 6
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("scalar_mode", [b"\x01", b"\x02", b"\x00", b"\x07\x00"])
+def test_apollo_b3_report_profile_edits_do_not_depend_on_scalar_info(code, scalar_mode):
+    async def run():
+        dev, peer, state = apollo_peer(code)
+        p = code.protocol
+        # Model the reported mismatch, not a claimed hardware INFO value:
+        # the full 07/08 selector replies work, but INFO 01:08 does not
+        # necessarily return a one-byte active profile ID.
+        state[8] = scalar_mode
+        state["fixed_mode_info"] = True
+        state["custom_curve"] = p.build_equalizer_payload((60,) * 10)
+        state["style_curve"] = code.eq_style.build_style_payload("rock", apollo=True)
+        player = code.media_player.UltimeaMediaPlayer(dev, None)
+        entry = SimpleNamespace(runtime_data=SimpleNamespace(device=dev))
+        numbers, selects = [], []
+        await code.number.async_setup_entry(None, entry, numbers.extend)
+        await code.select.async_setup_entry(None, entry, selects.extend)
+        style = next(e for e in selects if e.entity_description.feature is code.const.Feature.STYLE)
+        await player.async_select_sound_mode("Custom EQ")
+        assert all(e.available and e.native_value == 6 for e in numbers)
+        peer.trace.clear()
+        await numbers[0].async_set_native_value(5)
+        expected = p.build_equalizer_payload((50,) + (60,) * 9)
+        assert [x for x in peer.trace if x[0] == 2] == [(2, 4, b"\x07"), (2, 4, expected)]
+        assert not any(x[:2] == (1, 8) for x in peer.trace)
+        assert numbers[0].native_value == 5 and all(e.native_value == 6 for e in numbers[1:])
+        await player.async_select_sound_mode("Style")
+        assert style.current_option == "rock"
+        peer.trace.clear()
+        await style.async_select_option("classical")
+        assert [x for x in peer.trace if x[0] == 2] == [
+            (2, 4, b"\x08"), (2, 4, code.eq_style.build_style_payload("classical", apollo=True))]
+        assert not any(x[:2] == (1, 8) for x in peer.trace)
+        assert style.current_option == "classical"
+        # Passive refresh may not activate a profile based on stale state.
+        peer.trace.clear()
+        await dev.async_refresh_state()
+        assert not any(x[0] == 2 for x in peer.trace)
+        assert not any(e.available for e in numbers)
+        # Explicitly selecting Custom again recovers the stored gains.
+        await player.async_select_sound_mode("Custom EQ")
+        assert numbers[0].native_value == 5
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("change", ["mode_push", "disconnect"])
+def test_apollo_custom_reselect_rejects_lost_profile_evidence(code, change):
+    async def run():
+        dev, peer, _ = apollo_peer(code)
+        await dev.async_read_custom_eq(activate=True)
+        original = peer.write_gatt_char
+        async def changed(uuid, packet, response=False):
+            await original(uuid, packet, response=response)
+            if packet[3:5] == b"\x01\x0d":
+                if change == "mode_push":
+                    peer.rx(2, 4, b"\x02")
+                else:
+                    dev._reset_safe_code_session(preserve_mode=True)
+        peer.write_gatt_char = changed
+        peer.trace.clear()
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev.async_set_eq_band(0, 50)
+        assert not any(g == 2 for g, _, _ in peer.trace)
     asyncio.run(run())
 
 
