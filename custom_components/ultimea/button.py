@@ -12,8 +12,7 @@ from . import UltimeaRuntimeData
 from .const import Feature
 from .device import UltimeaError
 from .entity import UltimeaEntity
-from .eq_style import STYLE_PRESETS
-from .profiles import APOLLO_S40_PRO_PROFILE, can_write_feature, profile_for_model
+from .profiles import can_write_feature, profile_for_model
 
 
 async def async_setup_entry(
@@ -23,7 +22,7 @@ async def async_setup_entry(
 ) -> None:
     runtime: UltimeaRuntimeData = entry.runtime_data
     # Apollo has a single nine-position Style selector instead of five D80 buttons.
-    if profile_for_model(runtime.device.identity.model) is APOLLO_S40_PRO_PROFILE:
+    if profile_for_model(runtime.device.identity.model).style_select:
         return
     if can_write_feature(
         runtime.device.identity.model,
@@ -31,7 +30,7 @@ async def async_setup_entry(
         runtime.device.capabilities.features,
     ):
         async_add_entities(
-            [UltimeaStyleButton(runtime.device, name) for name in STYLE_PRESETS]
+            [UltimeaStyleButton(runtime.device, name) for name in profile_for_model(runtime.device.identity.model).style_presets]
         )
 
 

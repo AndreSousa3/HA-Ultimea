@@ -9,11 +9,10 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from . import UltimeaRuntimeData
-from .const import CONF_SERIAL, Feature
+from .const import CONF_SERIAL
 from .profiles import (
     APK_CAPABILITY_VOCABULARY,
     APK_EMBEDDED_MODELS,
-    APOLLO_S40_PRO_PROFILE, APOLLO_VOLUME_CEILING, X40_PROFILE, X40_LIVE_WIRE, X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX, X40_VOLUME_INCREASE_CEILING,
     profile_for_model,
 )
 
@@ -36,16 +35,7 @@ async def async_get_config_entry_diagnostics(
             "hardware_verified_profile": profile.verified,
             "readable_features": sorted(x.value for x in device.capabilities.features),
             "writable_features": sorted(x.value for x in writable),
-            **({"experimental_volume_write_ceiling": APOLLO_VOLUME_CEILING}
-               if profile is APOLLO_S40_PRO_PROFILE else {}),
-            **({
-                "verified_live_controls": sorted(
-                    "volume_step" if f is Feature.VOLUME else f.value
-                    for f in X40_LIVE_WIRE if device.x40_live_control_available(f)
-                ),
-                "experimental_volume_step_range": [X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX],
-                "experimental_volume_increase_ceiling": X40_VOLUME_INCREASE_CEILING,
-            } if profile is X40_PROFILE else {}),
+            **device.control_policy_diagnostics(),
         },
         "runtime": async_redact_data(
             {

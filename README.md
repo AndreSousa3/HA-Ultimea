@@ -136,7 +136,7 @@ No programming experience is needed. A simple confirmation that a feature works 
 ## Learn more
 
 - [Changelog](CHANGELOG.md) and [all releases](https://github.com/Chreece/HA-Ultimea/releases)
-- [Technical protocol documentation](docs/PROTOCOL.md) and [D80 Style capture details](docs/D80_STYLE.md)
+- [Technical protocol documentation](docs/PROTOCOL.md), [shared protocol architecture](docs/ARCHITECTURE.md) and [D80 Style capture details](docs/D80_STYLE.md)
 - [Contributing guide](CONTRIBUTING.md)
 - [MIT license](LICENSE)
 

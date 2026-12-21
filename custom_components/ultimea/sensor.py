@@ -13,7 +13,7 @@ from .const import ABILITY_FIELD_NAMES, ABILITY_INTEGER_FIELDS, Feature, SoundMo
 from .entity import UltimeaEntity
 from .eq_style import identify_style_preset
 from .protocol import EQ_FREQUENCIES_HZ, EQ_STYLE_PROFILE
-from .profiles import APOLLO_S40_PRO_PROFILE, APOLLO_VOLUME_CEILING, X40_PROFILE, X40_LIVE_WIRE, X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX, X40_VOLUME_INCREASE_CEILING, profile_for_model, source_name_for_model
+from .profiles import profile_for_model, source_name_for_model
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
@@ -57,16 +57,9 @@ class UltimeaCapabilitiesSensor(UltimeaEntity, SensorEntity):
             ),
             "model_profile": profile_for_model(self.device.identity.model).key,
         }
-        if profile_for_model(self.device.identity.model) is APOLLO_S40_PRO_PROFILE:
-            attrs["experimental_volume_write_ceiling"] = APOLLO_VOLUME_CEILING
-        if profile_for_model(self.device.identity.model) is X40_PROFILE:
-            attrs["experimental_volume_step_available"] = self.device.x40_volume_step_available
-            attrs["experimental_volume_step_range"] = [X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX]
-            attrs["experimental_volume_increase_ceiling"] = X40_VOLUME_INCREASE_CEILING
-            attrs["verified_live_controls"] = sorted(
-                "volume_step" if f is Feature.VOLUME else f.value
-                for f in X40_LIVE_WIRE if self.device.x40_live_control_available(f)
-            )
+        attrs.update(self.device.control_policy_diagnostics())
+        if profile_for_model(self.device.identity.model).unknown_volume_max:
+            attrs["experimental_volume_step_available"] = self.device.live_volume_step_available
         for index, value in enumerate(raw):
             if index >= len(ABILITY_FIELD_NAMES):
                 break
@@ -97,7 +90,7 @@ class UltimeaObservedStateSensor(UltimeaEntity, SensorEntity):
         )
         if (
             feature is Feature.VOLUME
-            and profile_for_model(device.identity.model).key == "aura_a40"
+            and profile_for_model(device.identity.model).observed_volume_percentage
         ):
             # Only A40 V56 has a documented 100-level volume system here.
             # A60 Pro's raw value must not imply an unverified percentage.
@@ -168,6 +161,6 @@ class UltimeaStyleBand(UltimeaEntity, SensorEntity):
             gains = self.device.state.eq_band_gains_tenths_db
             if gains is not None:
                 attrs["style_preset"] = identify_style_preset(
-                    gains, apollo=profile_for_model(self.device.identity.model) is APOLLO_S40_PRO_PROFILE
+                    gains, presets=profile_for_model(self.device.identity.model).style_presets
                 ) or "custom"
         return attrs

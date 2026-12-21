@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.21b6
+
+- **Shared protocol architecture:** central model registry, declarative feature/transaction policies, shared signed-level and EQ/Style operations, and reusable guarded-echo and live-readback adapters. Existing registered models reuse the same implementation; retain each capture-backed capability, enum, preset list, limit, transport/session guard and confirmation policy.
+- Remove model-identity branching from the runtime and entity platforms; preserve existing Home Assistant entities and option IDs. Unknown and read-only profiles remain unable to write. Verify ordinary command IDs against the mapped feature and confirm full EQ/Style writes in the same Bluetooth session.
+- Add architecture and contributor guidance, profile/adapter reuse tests and shared D80 curve tests. No new hardware feature or firmware support; physical regression testing requested before the next stable release.
+
 ## 2026.12.21b5
 
 - **Apollo S40 Pro (#45):** the contributor confirmed Style Rock/Bass/Classic and independent Custom EQ band edits in b4. The new HA debug logs prove that INFO 01:08 returns the complete active 41-byte table for both modes. Decode and publish the reported profile and all ten gains directly at startup/reload/reconnect/wake, without selecting or resetting the profile. Read the current Custom EQ table before writing a single changed gain; preserve all other bands and existing live V36/v1/power/session/full-echo guards. Style diagnostics are intentionally unavailable in Custom EQ.

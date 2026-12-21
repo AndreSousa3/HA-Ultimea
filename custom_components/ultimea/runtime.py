@@ -1,4 +1,4 @@
-"""Runtime lifecycle, safe-code, and hardware-verified D80 advanced audio."""
+"""Shared runtime lifecycle, session authentication and control dispatch."""
 
 from __future__ import annotations
 
@@ -13,14 +13,12 @@ from homeassistant.components import bluetooth
 from homeassistant.core import callback
 
 from .const import (
-    CAP_FETCH_ABILITIES,
     CMD_BRIGHTNESS,
     Brightness,
     CMD_SOUND_MODE,
     CMD_POWER,
     CMD_SOURCE,
     CMD_VOLUME,
-    F40_CMD_PLAYBACK,
     Source,
     CMD_XUPMIX,
     GROUP_CAPABILITIES,
@@ -28,7 +26,6 @@ from .const import (
     GROUP_INFO,
     INFO_AUTO_STANDBY,
     INFO_BRIGHTNESS,
-    INFO_FIRMWARE,
     INFO_MODEL,
     INFO_MUTE,
     INFO_POWER,
@@ -41,32 +38,24 @@ from .const import (
     INFO_VOLUME,
     INFO_XUPMIX,
     Feature,
-    SoundMode,
     TRANSPORT_COMMON,
 )
+from .audio import AdvancedAudioMixin
+from .control_adapters import GuardedEchoAdapter, LiveReadbackAdapter
 from .device import UltimeaCommandError, UltimeaDevice as BaseUltimeaDevice, UltimeaError
 from .profiles import (
-    APOLLO_S40_PRO_PROFILE, APOLLO_CONTROL_VALUES, APOLLO_VOLUME_CEILING, APOLLO_V36_WAKE_ABILITIES,
-    APOLLO_CMD_AUTO_STANDBY, APOLLO_STANDBY_VALUES, APOLLO_STANDBY_MINUTES,
-    F40_PROFILE, M20_PRO_PROFILE, M20_VOLUME_MAX, X40_PROFILE, X40_LIVE_WIRE, X40_LIVE_VALUES,
-    X40_VOLUME_TRIAL_MIN, X40_VOLUME_TRIAL_MAX, X40_VOLUME_INCREASE_CEILING,
-    LEVEL_CHANNELS, LEVEL_LIMITS, LEVEL_WIRE_FEATURES, can_write_feature,
-    decode_sound_mode_value, decode_source_value, profile_for_model,
-    sound_mode_value_for_model, source_value_for_model,
+    ControlStrategy,
+    LEVEL_WIRE_FEATURES, can_write_feature, UltimeaModelProfile,
+    decode_source_value, profile_for_model,
+    source_value_for_model,
 )
-from .eq_style import APOLLO_STYLE_PRESETS, build_style_payload, parse_d80_profile
+from .eq_style import parse_curve_profile
 from .protocol import (
     EQ_CUSTOM_PROFILE,
-    EQ_FREQUENCIES_HZ,
-    EQ_GAIN_MAX_TENTHS_DB,
-    EQ_GAIN_MIN_TENTHS_DB,
-    EQ_GAIN_STEP_TENTHS_DB,
     EQ_STYLE_PROFILE,
     SAFE_CODE_COMMAND,
     build_command,
-    build_equalizer_payload,
     build_safe_code_pair,
-    UltimeaEqualizerPayload,
     UltimeaFrame,
     safe_code_response_complements,
     validate_safe_code_pair,
@@ -76,8 +65,8 @@ _LOGGER = logging.getLogger(__name__)
 _M20_TONE_RETRY_DELAYS = (0.8, 1.5, 3.0)
 
 
-class UltimeaDevice(BaseUltimeaDevice):
-    """ULTIMEA device with deferred startup and D80 advanced-audio support."""
+class UltimeaDevice(AdvancedAudioMixin, BaseUltimeaDevice):
+    """ULTIMEA device with deferred startup and profile-driven control."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -85,8 +74,10 @@ class UltimeaDevice(BaseUltimeaDevice):
         self._safe_code_lock = asyncio.Lock()
         self._session_generation = 0
         self._input_lock = asyncio.Lock()
-        self._x40_control_lock = asyncio.Lock()
-        self._apollo_control_lock = asyncio.Lock()
+        self._live_control_lock = asyncio.Lock()
+        self._x40_control_lock = self._live_control_lock
+        self._guarded_control_lock = asyncio.Lock()
+        self._apollo_control_lock = self._guarded_control_lock
         self._profile_reply_expected: int | None = None
         self._runtime_ready = False
         self._observed_poll_task: asyncio.Task[None] | None = None
@@ -99,6 +90,10 @@ class UltimeaDevice(BaseUltimeaDevice):
         self.safe_code_last_request: bytes | None = None
         self.safe_code_last_response: bytes | None = None
         self.safe_code_complement_match: bool | None = None
+
+    @property
+    def model_profile(self) -> UltimeaModelProfile:
+        return profile_for_model(self.identity.model)
 
     def restore_capabilities(self, **kwargs: Any) -> None:
         """Restore persisted data and immediately restore verified model features."""
@@ -226,7 +221,7 @@ class UltimeaDevice(BaseUltimeaDevice):
             )
             # Issue #46: power-off clears observed levels. Retry the captured
             # read-only TONE query while awake only if the cache is missing.
-            if profile_for_model(self.identity.model) is M20_PRO_PROFILE:
+            if self.model_profile.tone_reads_awake_only:
                 fields += ((Feature.TONE, INFO_TONE),)
             requested = [(feature, command) for feature, command in fields if self.supports(feature)]
             if not requested:
@@ -311,7 +306,7 @@ class UltimeaDevice(BaseUltimeaDevice):
         # invalidation policy; no session-bound curve can survive disconnect.
         if not preserve_mode:
             self.state.audio_levels.clear()
-        if not preserve_mode or (profile_for_model(self.identity.model) is not APOLLO_S40_PRO_PROFILE
+        if not preserve_mode or (not self.model_profile.retain_scalar_mode_on_disconnect
                 and (self.supports(Feature.EQUALIZER) or self.supports(Feature.STYLE))):
             self.state.raw_sound_mode = None
             self.state.sound_mode = None
@@ -387,106 +382,25 @@ class UltimeaDevice(BaseUltimeaDevice):
                 self._safe_code_protocol_checked = True
             return frame
 
-    def _clear_profile_curve(self) -> None:
-        """Discard values that must not be reused across modes or BLE sessions."""
-        self.state.eq_profile_id = None
-        self.state.eq_band_gains_tenths_db = None
-
-    def _apply_sound_mode(self, value: int) -> None:
-        if value != self.state.raw_sound_mode or value not in (EQ_CUSTOM_PROFILE, EQ_STYLE_PROFILE):
-            self._clear_profile_curve()
-        self.state.raw_sound_mode = value
-        mode = decode_sound_mode_value(self.identity.model, value)
-        if (
-            mode is SoundMode.STYLE
-            and not self.supports(Feature.STYLE)
-            and mode not in profile_for_model(self.identity.model).sound_mode_values
-        ):
-            mode = None
-        self.state.sound_mode = mode
-
-    def _apply_custom_profile(self, profile: int, gains: tuple[int, ...]) -> None:
-        """Publish a validated full device curve, never a guessed cached preset."""
-        self.state.eq_profile_id = profile
-        self.state.eq_band_gains_tenths_db = gains
-        self.state.raw_sound_mode = profile
-        self.state.sound_mode = SoundMode.STYLE if profile == EQ_STYLE_PROFILE else SoundMode.CUSTOM
-
-    def _profile_info_curve(self, data: bytes) -> UltimeaEqualizerPayload | None:
-        """Accept complete INFO-mode curves only for verified advanced audio.
-
-        Apollo V36 returns the complete active curve in INFO 01:08. Other
-        verified EQ/Style models can consume the same validated format if
-        returned, without assuming that their firmware supports this reply.
-        """
-        eq = parse_d80_profile(data)
-        if eq is None:
-            return None
-        feature = Feature.STYLE if eq.profile == EQ_STYLE_PROFILE else Feature.EQUALIZER
-        if (
-            feature not in profile_for_model(self.identity.model).verified_features
-            or not self.control_feature_available(feature)
-            or self.transport != TRANSPORT_COMMON
-            or not self.connected or not self._safe_code_authenticated
-            or self.state.power is not True
-        ):
-            return None
-        return eq
-
-    def _mode_table_value(self, frame: UltimeaFrame) -> int | None:
-        """Validate a captured selector ACK without publishing writable EQ gains."""
-        if (frame.group, frame.command) != (GROUP_CONTROL, CMD_SOUND_MODE):
-            return None
-        values = profile_for_model(self.identity.model).mode_table_ack_values
-        if not values:
-            return None
-        eq = parse_d80_profile(frame.data)
-        return eq.profile if eq is not None and eq.profile in values else None
-
-    def _resolve_pending(self, frame: UltimeaFrame) -> None:
-        """A profile read needs its full matching curve, not a one-byte mode ACK."""
-        pending = self._pending
-        # M60 and D50 acknowledge ordinary Custom/Style mode selection
-        # with a complete frequency table, not a separate one-byte echo.
-        mode_value = self._mode_table_value(frame)
-        if (
-            mode_value is not None
-            and pending is not None
-            and pending[:3] == (GROUP_CONTROL, CMD_SOUND_MODE, bytes([mode_value]))
-        ):
-            if not pending[3].done():
-                pending[3].set_result(frame)
-            return
-        if (
-            self._profile_reply_expected is not None
-            and pending is not None
-            and pending[:3] == (GROUP_CONTROL, CMD_SOUND_MODE, None)
-            and (frame.group, frame.command) == (GROUP_CONTROL, CMD_SOUND_MODE)
-        ):
-            eq = parse_d80_profile(frame.data)
-            if eq is None or eq.profile != self._profile_reply_expected:
-                return
-        super()._resolve_pending(frame)
-
     @property
     def bluetooth_playback_available(self) -> bool:
         return (
-            profile_for_model(self.identity.model) is F40_PROFILE
+            self.model_profile.playback_command is not None
             and self.state.source is Source.BLUETOOTH
             and self.state.power is not False
         )
 
     async def async_set_source(self, source: Source) -> None:
         async with self._input_lock:
-            if profile_for_model(self.identity.model) is X40_PROFILE:
-                await self._async_x40_control(
+            if self.model_profile.control.strategy is ControlStrategy.LIVE_READBACK:
+                await self._async_live_control(
                     Feature.SOURCE, target=source_value_for_model(self.identity.model, source))
                 return
             await super().async_set_source(source)
 
     async def async_set_power(self, enabled: bool) -> None:
-        if profile_for_model(self.identity.model) is X40_PROFILE:
-            changed = await self._async_x40_control(Feature.POWER, target=int(enabled))
+        if self.model_profile.control.strategy is ControlStrategy.LIVE_READBACK:
+            changed = await self._async_live_control(Feature.POWER, target=int(enabled))
             if changed and enabled:
                 self._async_create_runtime_task(
                     self._async_delayed_post_power_refresh(), "ULTIMEA post-power refresh")
@@ -494,14 +408,14 @@ class UltimeaDevice(BaseUltimeaDevice):
         await super().async_set_power(enabled)
 
     async def async_set_volume(self, raw_volume: int) -> None:
-        if (profile_for_model(self.identity.model) is M20_PRO_PROFILE
-                and not 0 <= raw_volume <= M20_VOLUME_MAX):
+        if (self.model_profile.enforce_raw_volume_ceiling
+                and not 0 <= raw_volume <= self.model_profile.raw_volume_ceiling):
             raise UltimeaCommandError("M20 Pro volume is outside the confirmed 0–31 range")
         await super().async_set_volume(raw_volume)
 
     def _m20_tone_read_needed(self) -> bool:
         return (
-            profile_for_model(self.identity.model) is M20_PRO_PROFILE
+            self.model_profile.tone_reads_awake_only
             and self.identity.protocol_version == 1
             and self.transport == TRANSPORT_COMMON
             and self.state.power is True
@@ -544,7 +458,7 @@ class UltimeaDevice(BaseUltimeaDevice):
     async def _async_apollo_wake_standby(self, client: Any, generation: int) -> None:
         """Read settings on the still-connected awake peer; never send a SET."""
         await asyncio.sleep(0.8)
-        async with self._refresh_lock, self._sound_mode_lock, self._apollo_control_lock:
+        async with self._refresh_lock, self._sound_mode_lock, self._guarded_control_lock:
             def same_peer() -> bool:
                 return (not self._stopping and self.connected and self._client is client
                         and self._session_generation == generation
@@ -571,7 +485,7 @@ class UltimeaDevice(BaseUltimeaDevice):
                 data = bytes([action])
                 if action in (1, 2):
                     await self._async_request(
-                        GROUP_CONTROL, F40_CMD_PLAYBACK, data,
+                        GROUP_CONTROL, self.model_profile.playback_command, data,
                         expected_data=b"\x02" + data, timeout=3.0,
                     )
                     return
@@ -586,7 +500,7 @@ class UltimeaDevice(BaseUltimeaDevice):
                         raise UltimeaCommandError("Bluetooth session changed")
                     try:
                         await client.write_gatt_char(
-                            self._write_uuid, build_command(GROUP_CONTROL, F40_CMD_PLAYBACK, data),
+                            self._write_uuid, build_command(GROUP_CONTROL, self.model_profile.playback_command, data),
                             response=False,
                         )
                     except Exception as err:
@@ -594,193 +508,97 @@ class UltimeaDevice(BaseUltimeaDevice):
 
     def control_feature_available(self, feature: Feature) -> bool:
         """Ordinary capture-backed features; Apollo is scoped to V36/v1."""
-        if profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE:
-            if self.identity.firmware != "V36" or self.identity.protocol_version != 1:
-                return False
-            if feature is Feature.EQUALIZER and self.transport != TRANSPORT_COMMON:
-                return False
+        if not self.model_profile.control.identity_matches(
+            self.identity.firmware, self.identity.protocol_version, self.transport, feature
+        ):
+            return False
         return can_write_feature(self.identity.model, feature, self.capabilities.features)
+
+    def control_policy_diagnostics(self) -> dict:
+        profile = self.model_profile
+        if profile.control.strategy is ControlStrategy.GUARDED_ECHO and profile.raw_volume_ceiling is not None:
+            return {"experimental_volume_write_ceiling": profile.raw_volume_ceiling}
+        if profile.control.strategy is ControlStrategy.LIVE_READBACK:
+            return {
+                "verified_live_controls": sorted(
+                    "volume_step" if f is Feature.VOLUME else f.value
+                    for f in profile.control.live_wire if self.live_control_available(f)
+                ),
+                "experimental_volume_step_range": list(profile.control.volume_trial_range),
+                "experimental_volume_increase_ceiling": profile.control.volume_increase_ceiling,
+            }
+        return {}
 
     async def _async_write_verified(
         self, command, data, *, feature, refresh, is_expected, timeout=2.0,
     ) -> None:
-        if profile_for_model(self.identity.model) is not APOLLO_S40_PRO_PROFILE:
+        if self.model_profile.control.strategy is not ControlStrategy.GUARDED_ECHO:
             await super()._async_write_verified(
                 command, data, feature=feature, refresh=refresh,
                 is_expected=is_expected, timeout=timeout,
             )
             return
 
-        await self._async_apollo_control(feature, command, data, timeout=timeout)
+        await self._async_guarded_control(feature, command, data, timeout=timeout)
 
     async def async_set_brightness(self, brightness: Brightness) -> None:
         if brightness is Brightness.OFF:
-            if profile_for_model(self.identity.model) is not APOLLO_S40_PRO_PROFILE:
+            if not self.model_profile.display_off:
                 raise UltimeaCommandError("Display Off is not verified for this model")
-            await self._async_apollo_control(Feature.BRIGHTNESS, CMD_BRIGHTNESS, b"\x00")
+            await self._async_guarded_control(Feature.BRIGHTNESS, CMD_BRIGHTNESS, b"\x00")
             return
         await super().async_set_brightness(brightness)
 
     async def async_set_standby_minutes(self, minutes: int) -> None:
-        if profile_for_model(self.identity.model) is not APOLLO_S40_PRO_PROFILE:
+        if not self.model_profile.standby_values:
             await super().async_set_standby_minutes(minutes)
             return
-        value = APOLLO_STANDBY_VALUES.get(minutes)
+        value = self.model_profile.standby_values.get(minutes)
         if value is None:
             raise UltimeaCommandError("Apollo standby interval is not verified")
-        await self._async_apollo_control(
-            Feature.AUTO_STANDBY, APOLLO_CMD_AUTO_STANDBY, bytes([value]),
+        await self._async_guarded_control(
+            Feature.AUTO_STANDBY, self.model_profile.wire_spec(Feature.AUTO_STANDBY).write.command, bytes([value]),
         )
 
     async def async_apollo_adjust_volume(self, delta: int, maximum: int) -> None:
         """One relative step from the live volume, not a stale cached value."""
         if delta not in (-1, 1):
             raise UltimeaCommandError("Apollo volume adjustment must be one step")
-        await self._async_apollo_control(
+        await self._async_guarded_control(
             Feature.VOLUME, CMD_VOLUME, None, delta=delta, maximum=maximum,
         )
 
-    async def _async_apollo_control(
-        self, feature: Feature, command: int, data: bytes | None, *,
-        timeout: float = 2.0, delta: int | None = None, maximum: int = APOLLO_VOLUME_CEILING,
-        expected_custom_curve: tuple[int, ...] | None = None,
-        expected_custom_generation: int | None = None,
-    ) -> UltimeaFrame | None:
-        # The app capture includes exact echoes for every supported SET.
-        # Require the V36/v1 session and one matching echo, never a cached
-        # state or a retry/reconnect after sending. Connecting *before* a
-        # power-on SET is allowed: the app demonstrated that on link 2/3.
-        spec = APOLLO_S40_PRO_PROFILE.wire_spec(feature)
-        relative = feature is Feature.VOLUME and delta in (-1, 1) and data is None
-        profile_id = {Feature.STYLE: EQ_STYLE_PROFILE, Feature.EQUALIZER: EQ_CUSTOM_PROFILE}.get(feature)
-        profile_select = profile_id is not None and data == bytes([profile_id])
-        if feature is Feature.STYLE:
-            valid_value = profile_select or any(
-                data == build_style_payload(preset, apollo=True) for preset in APOLLO_STYLE_PRESETS
-            )
-        elif feature is Feature.EQUALIZER:
-            eq = parse_d80_profile(data) if data is not None else None
-            # Only a one-band edit of a freshly read Custom EQ curve may
-            # send a full table. Never accept arbitrary blind curve writes.
-            valid_value = profile_select or (
-                eq is not None and eq.profile == EQ_CUSTOM_PROFILE
-                and expected_custom_curve is not None and len(expected_custom_curve) == len(EQ_FREQUENCIES_HZ)
-                and expected_custom_generation is not None
-                and sum(a != b for a, b in zip(eq.gains_tenths_db, expected_custom_curve, strict=True)) == 1
-                and all(a == b or a % EQ_GAIN_STEP_TENTHS_DB == 0
-                        for a, b in zip(eq.gains_tenths_db, expected_custom_curve, strict=True))
-            )
-        else:
-            valid_value = data is not None and len(data) == 1 and data[0] in APOLLO_CONTROL_VALUES.get(feature, ())
-        if (profile_for_model(self.identity.model) is not APOLLO_S40_PRO_PROFILE
-                or not self.control_feature_available(feature) or spec is None
-                or spec.write is None or command != spec.write.command
-                or (not relative and not valid_value)):
-            raise UltimeaCommandError("Apollo V36 control or value is not verified")
-        async with self._apollo_control_lock:
-            with self._connection_activity():
-                await self.async_ensure_connected()
-                client = self._client
-                generation = self._session_generation
-                if (feature is Feature.EQUALIZER and not profile_select
-                        and expected_custom_generation != generation):
-                    raise UltimeaCommandError("Apollo Custom EQ Bluetooth session changed")
-                if await self.async_query(GROUP_INFO, INFO_PROTOCOL) != b"\x01\x00":
-                    raise UltimeaCommandError("Apollo control requires live protocol v1")
-                if feature is Feature.POWER and data == b"\x01":
-                    # The app performed protocol/abilities GETs before waking
-                    # on a new BLE link; a firmware GET before wake was not
-                    # observed. Match its exact ability block and cached V36.
-                    if await self.async_query(GROUP_CAPABILITIES, CAP_FETCH_ABILITIES) != APOLLO_V36_WAKE_ABILITIES:
-                        raise UltimeaCommandError("Apollo wake capability block does not match V36")
-                elif await self.async_query(GROUP_INFO, INFO_FIRMWARE) != b"\x24\x00":
-                    raise UltimeaCommandError("Apollo control requires live V36 firmware")
-                if not self.control_feature_available(feature):
-                    raise UltimeaCommandError("Apollo identity changed during control")
-                if feature is not Feature.POWER:
-                    # No attempt to wake the device implicitly for settings.
-                    if await self.async_query(GROUP_INFO, INFO_POWER) != b"\x01":
-                        raise UltimeaCommandError("Apollo control requires the soundbar to be on")
-                require_curve = profile_id is not None and not profile_select
-                current_volume = None
-                if relative:
-                    raw = await self.async_query(GROUP_INFO, INFO_VOLUME)
-                    if len(raw) != 1:
-                        raise UltimeaCommandError("Apollo current volume is unknown")
-                    current_volume = raw[0]
-                    target = current_volume + delta
-                    if target < 0 or (delta > 0 and target > maximum):
-                        return
-                    if target not in APOLLO_CONTROL_VALUES[Feature.VOLUME]:
-                        raise UltimeaCommandError("Apollo volume step exceeds the tested ceiling")
-                    data = bytes([target])
-                assert data is not None
-                async with self._command_lock:
-                    if (not self.connected or self._client is not client
-                            or self._session_generation != generation
-                            or not self._safe_code_authenticated or not self._write_uuid
-                            or not self.control_feature_available(feature)
-                            or (relative and self.state.raw_volume != current_volume)
-                            or (require_curve and self.state.raw_sound_mode != profile_id)
-                            or (require_curve and (self.state.eq_profile_id != profile_id
-                                     or self.state.eq_band_gains_tenths_db is None))
-                            or (feature is Feature.EQUALIZER and not profile_select
-                                and (self.state.eq_band_gains_tenths_db != expected_custom_curve
-                                     or generation != expected_custom_generation))
-                            or (feature is not Feature.POWER and self.state.power is not True)):
-                        raise UltimeaCommandError("Apollo Bluetooth session changed before control")
-                    if profile_id is not None:
-                        self._clear_profile_curve()
-                    future = asyncio.get_running_loop().create_future()
-                    self._pending = (GROUP_CONTROL, command, None if profile_select else data, future)
-                    if profile_select:
-                        self._profile_reply_expected = profile_id
-                    try:
-                        await client.write_gatt_char(
-                            self._write_uuid, build_command(GROUP_CONTROL, command, data),
-                            response=False,
-                        )
-                        frame = await asyncio.wait_for(future, timeout=timeout)
-                        if (not self.connected or self._client is not client
-                                or self._session_generation != generation):
-                            raise UltimeaCommandError("Apollo Bluetooth session changed before acknowledgement")
-                        return frame
-                    except TimeoutError as err:
-                        raise UltimeaCommandError("Apollo control was not acknowledged") from err
-                    except Exception as err:
-                        if isinstance(err, UltimeaError):
-                            raise
-                        raise UltimeaCommandError(str(err)) from err
-                    finally:
-                        if profile_select:
-                            self._profile_reply_expected = None
-                        if self._pending and self._pending[3] is future:
-                            self._pending = None
-                        if not future.done():
-                            future.cancel()
-                        elif not future.cancelled():
-                            future.exception()
+    async def _async_guarded_control(self, feature: Feature, command: int, data: bytes | None,
+                                    **kwargs: Any) -> UltimeaFrame | None:
+        """Dispatch a profile-selected guarded-echo transaction."""
+        return await GuardedEchoAdapter.execute(self, feature, command, data, **kwargs)
 
-    def x40_live_control_available(self, feature: Feature) -> bool:
+    def live_control_available(self, feature: Feature) -> bool:
         """Verified V18 trial controls require the same live common-v1 session."""
         return (
-            profile_for_model(self.identity.model) is X40_PROFILE
-            and self.identity.firmware == "V18"
-            and self.identity.protocol_version == 1
-            and self.transport == TRANSPORT_COMMON
+            self.model_profile.control.strategy is ControlStrategy.LIVE_READBACK
+            and self.model_profile.control.identity_matches(
+                self.identity.firmware, self.identity.protocol_version, self.transport, feature)
+
             and self.connected
             and not self._stopping
-            and feature in X40_LIVE_WIRE
+            and feature in self.model_profile.control.live_wire
             and self.supports(feature)
             and (self.state.power is not None if feature is Feature.POWER
                  else self.state.power is True)
         )
 
-    @property
-    def x40_volume_step_available(self) -> bool:
-        return self.x40_live_control_available(Feature.VOLUME)
+    # Narrow compatibility aliases for earlier internal callers/tests.
+    _async_apollo_control = _async_guarded_control
+    x40_live_control_available = live_control_available
 
-    def _x40_current_raw(self, feature: Feature) -> int | None:
+    @property
+    def live_volume_step_available(self) -> bool:
+        return self.live_control_available(Feature.VOLUME)
+
+    x40_volume_step_available = live_volume_step_available
+
+    def _live_current_raw(self, feature: Feature) -> int | None:
         if feature is Feature.POWER:
             return None if self.state.power is None else int(self.state.power)
         return {
@@ -789,200 +607,50 @@ class UltimeaDevice(BaseUltimeaDevice):
             Feature.VOLUME: self.state.raw_volume,
         }.get(feature)
 
+    _x40_current_raw = _live_current_raw
+
     async def async_x40_adjust_volume(self, delta: int) -> None:
         """Only one step from fresh volume; never write a percentage."""
-        await self._async_x40_control(Feature.VOLUME, delta=delta)
+        await self._async_live_control(Feature.VOLUME, delta=delta)
 
-    async def _async_x40_control(
-        self, feature: Feature, *, target: int | None = None, delta: int | None = None,
-    ) -> bool:
-        """Single same-session SET, independent INFO verification, no retry."""
-        async with self._x40_control_lock:
-            allowed = X40_LIVE_VALUES.get(feature, frozenset())
-            if (not self.x40_live_control_available(feature)
-                    or (feature is Feature.VOLUME and (delta not in (-1, 1) or target is not None))
-                    or (feature is not Feature.VOLUME and (delta is not None or target not in allowed))):
-                raise UltimeaCommandError("X40 live V18 control is unavailable or not verified for this value")
-            spec = X40_LIVE_WIRE[feature]
-            client = self._client
-            generation = self._session_generation
+    async def _async_live_control(self, feature: Feature, **kwargs: Any) -> bool:
+        """Dispatch a profile-selected live-readback transaction."""
+        return await LiveReadbackAdapter.execute(self, feature, **kwargs)
 
-            def same_session() -> bool:
-                return (
-                    self.x40_live_control_available(feature) and self._client is client
-                    and self._session_generation == generation
-                )
+    _async_x40_control = _async_live_control
 
-            with self._connection_activity():
-                # Power SETs themselves read the current power state, including
-                # standby. All other operations require freshly confirmed ON.
-                if feature is not Feature.POWER:
-                    if await self.async_query(GROUP_INFO, INFO_POWER) != b"\x01" or not same_session():
-                        raise UltimeaCommandError("X40 is no longer powered on in this session")
-                current = await self.async_query(spec.read.group, spec.read.command)
-                if not same_session() or len(current) != 1 or current[0] not in allowed:
-                    raise UltimeaCommandError("X40 control requires known fresh INFO within its trial range")
-                if feature is Feature.VOLUME:
-                    target = current[0] + delta
-                    if target < X40_VOLUME_TRIAL_MIN:
-                        return False
-                    if delta > 0 and target > X40_VOLUME_INCREASE_CEILING:
-                        raise UltimeaCommandError("X40 volume increase would exceed the tested ceiling (raw 11)")
-                    if target > X40_VOLUME_TRIAL_MAX:
-                        raise UltimeaCommandError("X40 volume step would exceed the trial range")
-                if current[0] == target:
-                    # Fresh matching INFO is sufficient for a true no-op.
-                    return False
-                payload = bytes([target])
-                async with self._command_lock:
-                    if (not same_session() or not self._safe_code_authenticated
-                            or self._write_uuid is None or self._x40_current_raw(feature) != current[0]):
-                        raise UltimeaCommandError("X40 Bluetooth session or current state changed")
-                    # An ordinary request could reconnect while queued. Send
-                    # precisely once on the checked peer instead. For selectors
-                    # and power, wait for the possible echo before the INFO GET.
-                    future = None
-                    if feature is not Feature.VOLUME:
-                        future = asyncio.get_running_loop().create_future()
-                        self._pending = (spec.write.group, spec.write.command, payload, future)
-                    try:
-                        await client.write_gatt_char(
-                            self._write_uuid,
-                            build_command(spec.write.group, spec.write.command, payload),
-                            response=False,
-                        )
-                        if future is not None:
-                            try:
-                                await asyncio.wait_for(future, timeout=3.0)
-                            except TimeoutError:
-                                pass  # A missed echo is never a reason to resend.
-                    except Exception as err:
-                        if isinstance(err, UltimeaError):
-                            raise
-                        raise UltimeaCommandError(str(err)) from err
-                    finally:
-                        if future is not None:
-                            if self._pending and self._pending[3] is future:
-                                self._pending = None
-                            if not future.done():
-                                future.cancel()
-                            elif not future.cancelled():
-                                future.exception()
-                await asyncio.sleep(0.15)
-                if not same_session():
-                    raise UltimeaCommandError("X40 Bluetooth session changed during control")
-                actual = await self.async_query(spec.read.group, spec.read.command)
-                if not same_session() or actual != payload:
-                    raise UltimeaCommandError("X40 control was not confirmed by fresh readback")
-                # Night mode can change the volume without an explicit user SET.
-                # Read the new level rather than restoring the previous volume.
-                if feature is Feature.SOUND_MODE and same_session():
-                    try:
-                        volume = await self.async_query(GROUP_INFO, INFO_VOLUME, timeout=1.5)
-                        if len(volume) != 1 or not same_session():
-                            self.state.raw_volume = None
-                    except UltimeaError as err:
-                        self.state.raw_volume = None
-                        _LOGGER.debug("X40 post-mode volume read failed: %s", err)
-                    self._async_notify_listeners()
-                return True
-
-    @staticmethod
-    def _decode_audio_levels(feature: Feature, data: bytes, *, info: bool) -> tuple[int, ...] | None:
-        count = len(LEVEL_CHANNELS[feature])
-        limit = LEVEL_LIMITS[feature]
-        if info:
-            expected = bytes([(-limit) & 255, 10, limit]) * count
-            if len(data) != count * 4 or data[:count * 3] != expected:
-                return None
-            data = data[count * 3:]
-        if len(data) != count:
-            return None
-        values = tuple(int.from_bytes(bytes([v]), "little", signed=True) for v in data)
-        if any(v % 10 or abs(v) > limit * 10 for v in values):
-            return None
-        return tuple(v // 10 for v in values)
-
-    def _handle_audio_levels(self, frame: UltimeaFrame, *, info: bool) -> bool:
-        profile = profile_for_model(self.identity.model)
-        for feature, spec in LEVEL_WIRE_FEATURES.items():
-            wire = spec.read if info else spec.write
-            if frame.command != wire.command or feature not in profile.verified_features or not self.supports(feature):
-                continue
-            if (profile is M20_PRO_PROFILE and feature is Feature.TONE
-                    and self.state.power is False):
-                # Straggling replies while off cannot establish post-wake levels.
-                self.state.audio_levels.pop(feature, None)
-                return True
-            values = self._decode_audio_levels(feature, frame.data, info=info)
-            if values is not None:
-                self.state.audio_levels[feature] = values
-                return True
-            if info:
-                self.state.audio_levels.pop(feature, None)
-                return True
-        return False
-
-    async def async_set_audio_level(self, feature: Feature, index: int, value: float) -> None:
-        if feature not in LEVEL_WIRE_FEATURES or not can_write_feature(
-            self.identity.model, feature, self.capabilities.features
-        ):
-            raise UltimeaCommandError("Audio level write is not verified for this model")
-        limit = LEVEL_LIMITS[feature]
-        if not 0 <= index < len(LEVEL_CHANNELS[feature]) or not -limit <= value <= limit or int(value) != value:
-            raise UltimeaCommandError("Audio level is outside the verified range")
-        async with self._sound_mode_lock:
-            with self._connection_activity():
-                await self.async_ensure_connected()
-                generation = self._session_generation
-                if self.state.power is False:
-                    raise UltimeaCommandError("Soundbar is off")
-                spec = profile_for_model(self.identity.model).wire_spec(feature)
-                raw = await self.async_query(spec.read.group, spec.read.command)
-                current = self._decode_audio_levels(feature, raw, info=True)
-                if current is None or generation != self._session_generation or self.state.power is False:
-                    raise UltimeaCommandError("Fresh audio level readback unavailable")
-                updated = list(current)
-                updated[index] = int(value)
-                payload = bytes((n * 10) & 255 for n in updated)
-                if tuple(updated) == current:
-                    return
-                # Exact echo or a fresh matching readback, never cached state.
-                async def refresh() -> None:
-                    reply = await self.async_query(spec.read.group, spec.read.command)
-                    if generation != self._session_generation or self._decode_audio_levels(feature, reply, info=True) != tuple(updated):
-                        raise UltimeaCommandError("Audio level readback did not match")
-
-                await self._async_write_verified(
-                    spec.write.command, payload, feature=feature, refresh=refresh,
-                    is_expected=lambda: self.state.audio_levels.get(feature) == tuple(updated),
-                    timeout=3.0,
-                )
-                if generation != self._session_generation:
-                    raise UltimeaCommandError("Audio level write was not confirmed in the same Bluetooth session")
+    async def async_adjust_verified_volume(self, delta: int, maximum: int) -> None:
+        """Relative adjustment for the strategies requiring a fresh live read."""
+        strategy = self.model_profile.control.strategy
+        if strategy is ControlStrategy.GUARDED_ECHO:
+            await self.async_apollo_adjust_volume(delta, maximum)
+        elif strategy is ControlStrategy.LIVE_READBACK:
+            await self.async_x40_adjust_volume(delta)
+        else:
+            raise UltimeaCommandError("This control strategy does not require live relative volume")
 
     def _handle_control_frame(self, frame: UltimeaFrame) -> bool:
-        if (profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
-                and frame.command == APOLLO_CMD_AUTO_STANDBY):
+        if (self.model_profile.standby_values
+                and frame.command == self.model_profile.wire_spec(Feature.AUTO_STANDBY).write.command):
             if (self.control_feature_available(Feature.AUTO_STANDBY)
-                    and len(frame.data) == 1 and frame.data[0] in APOLLO_STANDBY_MINUTES):
-                self.state.standby_minutes = APOLLO_STANDBY_MINUTES[frame.data[0]]
+                    and len(frame.data) == 1 and frame.data[0] in self.model_profile.standby_minutes):
+                self.state.standby_minutes = self.model_profile.standby_minutes[frame.data[0]]
                 return True
             return False
-        if (profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
+        if (self.model_profile.display_off
                 and frame.command == CMD_BRIGHTNESS and frame.data == b"\x00"):
             self.state.brightness = Brightness.OFF
             self.state.screen_on = False
             return True
         if self._handle_audio_levels(frame, info=False):
             return True
-        if profile_for_model(self.identity.model) is F40_PROFILE:
-            if frame.command == F40_CMD_PLAYBACK:
+        if self.model_profile.playback_command is not None:
+            if frame.command == self.model_profile.playback_command:
                 if self.bluetooth_playback_available and frame.data in (b"\x02\x01", b"\x02\x02"):
                     self.state.bluetooth_playing = frame.data[1] == 1
                     return True
                 return False
-        if profile_for_model(self.identity.model) in (F40_PROFILE, X40_PROFILE, APOLLO_S40_PRO_PROFILE):
+        if self.model_profile.source_push_values:
             if frame.command == CMD_SOURCE and len(frame.data) == 1:
                 self.state.raw_source = frame.data[0]
                 self.state.source = decode_source_value(self.identity.model, frame.data[0], info=False)
@@ -1010,11 +678,11 @@ class UltimeaDevice(BaseUltimeaDevice):
                 self._clear_profile_curve()
                 self._apply_sound_mode(mode_value)
                 return True
-            eq = parse_d80_profile(frame.data)
+            eq = parse_curve_profile(frame.data)
             if eq is not None:
                 feature = Feature.STYLE if eq.profile == EQ_STYLE_PROFILE else Feature.EQUALIZER
                 if not self.supports(feature) or (
-                    profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
+                    self.model_profile.full_curve_info_only
                     and not self.control_feature_available(feature)
                 ):
                     return False
@@ -1029,7 +697,7 @@ class UltimeaDevice(BaseUltimeaDevice):
     def _handle_info_frame(self, frame: UltimeaFrame) -> bool:
         """Decode GET responses; unknown modes must not retain stale Style state."""
         data = frame.data
-        if (profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
+        if (self.model_profile.display_off
                 and frame.command == INFO_BRIGHTNESS and data == b"\x00"):
             self.state.brightness = Brightness.OFF
             self.state.screen_on = False
@@ -1055,7 +723,7 @@ class UltimeaDevice(BaseUltimeaDevice):
             if len(data) == 1:
                 # Apollo's advanced mode readback is a full table, not a
                 # scalar. Never retain editable gains from a scalar reply.
-                if profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE:
+                if self.model_profile.full_curve_info_only:
                     self._clear_profile_curve()
                 self._apply_sound_mode(data[0])
                 return True
@@ -1106,7 +774,7 @@ class UltimeaDevice(BaseUltimeaDevice):
                     if standby_command is None:
                         continue
                     command = standby_command
-                if (feature is Feature.TONE and profile_for_model(self.identity.model) is M20_PRO_PROFILE
+                if (feature is Feature.TONE and self.model_profile.tone_reads_awake_only
                         and self.state.power is False):
                     continue
                 if self.supports(feature):
@@ -1115,7 +783,7 @@ class UltimeaDevice(BaseUltimeaDevice):
                         power_confirmed_on = reply == b"\x01"
                     if command == INFO_SOUND_MODE:
                         mode_reply = reply
-                        if profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE:
+                        if self.model_profile.full_curve_info_only:
                             _LOGGER.debug("Apollo INFO 01:08 mode readback: %s",
                                           reply.hex(" ") if reply is not None else "no reply")
 
@@ -1131,7 +799,7 @@ class UltimeaDevice(BaseUltimeaDevice):
                 self.state.sound_mode = None
                 self.state.raw_sound_mode = None
             elif (self.state.power is not False
-                  and profile_for_model(self.identity.model) is not APOLLO_S40_PRO_PROFILE):
+                  and not self.model_profile.full_curve_info_only):
                 profile = mode_reply[0]
                 feature = {EQ_CUSTOM_PROFILE: Feature.EQUALIZER, EQ_STYLE_PROFILE: Feature.STYLE}.get(profile)
                 if feature is not None and self.supports(feature):
@@ -1145,200 +813,6 @@ class UltimeaDevice(BaseUltimeaDevice):
             self._async_notify_listeners()
             self._schedule_disconnect()
             return self.state
-
-    async def async_set_sound_mode(self, mode: SoundMode) -> None:
-        async with self._sound_mode_lock:
-            if profile_for_model(self.identity.model) is X40_PROFILE:
-                await self._async_x40_control(
-                    Feature.SOUND_MODE, target=sound_mode_value_for_model(self.identity.model, mode))
-                return
-            # The M60's CUSTOM=08 is an ordinary selector. Only profiles with
-            # the D80 full-curve capability may enter the curve reader.
-            if mode is SoundMode.CUSTOM and self.supports(Feature.EQUALIZER):
-                await self._async_read_profile_locked(EQ_CUSTOM_PROFILE, activate=True)
-                return
-            if mode is SoundMode.STYLE and self.supports(Feature.STYLE):
-                await self._async_read_profile_locked(EQ_STYLE_PROFILE, activate=True)
-                return
-            await super().async_set_sound_mode(mode)
-
-    async def _async_read_profile_locked(self, profile: int, *, activate: bool) -> tuple[int, ...]:
-        """Read/select a profile while holding the sound-mode operation lock."""
-        feature = {EQ_CUSTOM_PROFILE: Feature.EQUALIZER, EQ_STYLE_PROFILE: Feature.STYLE}.get(profile)
-        if feature is None or not self.supports(feature):
-            raise UltimeaCommandError("Custom profile is not hardware-verified on this device")
-        if profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE:
-            if not activate:
-                # Hardware-confirmed in b4: INFO 01:08 supplies the complete
-                # active curve. A passive read or band edit must not select
-                # a different mode to retrieve it.
-                with self._connection_activity():
-                    await self.async_ensure_connected()
-                    generation = self._session_generation
-                    if await self.async_query(GROUP_INFO, INFO_POWER) != b"\x01":
-                        raise UltimeaCommandError("Apollo control requires the soundbar to be on")
-                    if generation != self._session_generation:
-                        raise UltimeaCommandError("Apollo Bluetooth session changed")
-                    data = await self.async_query(GROUP_INFO, INFO_SOUND_MODE)
-                    eq = self._profile_info_curve(data)
-                    if (eq is None or eq.profile != profile
-                            or generation != self._session_generation
-                            or self.state.eq_profile_id != profile
-                            or self.state.eq_band_gains_tenths_db != eq.gains_tenths_db):
-                        raise UltimeaCommandError("Apollo sound profile is not confirmed active")
-                    return eq.gains_tenths_db
-            frame = await self._async_apollo_control(
-                feature, CMD_SOUND_MODE, bytes([profile]), timeout=2.5,
-            )
-            eq = parse_d80_profile(frame.data) if frame is not None else None
-            if eq is None or eq.profile != profile:
-                raise UltimeaCommandError("Apollo did not return the expected full profile curve")
-            self._apply_custom_profile(eq.profile, eq.gains_tenths_db)
-            self._async_notify_listeners()
-            return eq.gains_tenths_db
-        await self.async_ensure_connected()
-        generation = self._session_generation
-        if not activate:
-            mode = await self.async_query(GROUP_INFO, INFO_SOUND_MODE, timeout=1.5)
-            eq = self._profile_info_curve(mode)
-            if (eq is not None and eq.profile == profile
-                    and generation == self._session_generation
-                    and self.state.eq_profile_id == profile
-                    and self.state.eq_band_gains_tenths_db == eq.gains_tenths_db):
-                return eq.gains_tenths_db
-            if mode != bytes([profile]) or generation != self._session_generation:
-                raise UltimeaCommandError("Custom profile is not confirmed active in this Bluetooth session")
-        self._clear_profile_curve()
-        self._profile_reply_expected = profile
-        try:
-            frame = await self._async_request(
-                GROUP_CONTROL, CMD_SOUND_MODE, bytes([profile]),
-                expected_data=None, timeout=2.5,
-            )
-            eq = parse_d80_profile(frame.data)
-            if eq is None or eq.profile != profile or generation != self._session_generation:
-                raise UltimeaCommandError("D80 did not return the expected complete custom profile")
-            self._apply_custom_profile(eq.profile, eq.gains_tenths_db)
-            self._async_notify_listeners()
-            return eq.gains_tenths_db
-        finally:
-            self._profile_reply_expected = None
-
-    async def async_read_custom_eq(self, *, activate: bool) -> tuple[int, ...]:
-        async with self._sound_mode_lock:
-            return await self._async_read_profile_locked(EQ_CUSTOM_PROFILE, activate=activate)
-
-    async def async_read_style(self, *, activate: bool) -> tuple[int, ...]:
-        async with self._sound_mode_lock:
-            return await self._async_read_profile_locked(EQ_STYLE_PROFILE, activate=activate)
-
-    async def async_set_style_preset(self, preset: str) -> None:
-        """Apply a labelled captured curve; acknowledge the entire 41-byte echo."""
-        if not self.supports(Feature.STYLE):
-            raise UltimeaCommandError("Style is not hardware-verified on this device")
-        apollo = profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
-        try:
-            payload = build_style_payload(preset, apollo=apollo)
-        except ValueError as err:
-            raise UltimeaCommandError(str(err)) from err
-        async with self._sound_mode_lock:
-            if apollo:
-                # A preset request explicitly selects Style. Follow the
-                # captured selector/full-curve reply then full-table write,
-                # without relying on an unverified scalar mode readback.
-                with self._connection_activity():
-                    await self._async_read_profile_locked(EQ_STYLE_PROFILE, activate=True)
-                    frame = await self._async_apollo_control(
-                        Feature.STYLE, CMD_SOUND_MODE, payload, timeout=2.5,
-                    )
-                eq = parse_d80_profile(frame.data) if frame is not None else None
-                if eq is None or eq.profile != EQ_STYLE_PROFILE:
-                    raise UltimeaCommandError("Apollo Style curve was not confirmed")
-                self._apply_custom_profile(eq.profile, eq.gains_tenths_db)
-                self._async_notify_listeners()
-                return
-            await self.async_ensure_connected()
-            generation = self._session_generation
-            self._clear_profile_curve()
-            frame = await self._async_request(
-                GROUP_CONTROL, CMD_SOUND_MODE, payload,
-                expected_data=payload, timeout=2.5,
-            )
-            if frame.data != payload or generation != self._session_generation:
-                raise UltimeaCommandError("Style curve was not confirmed by the current Bluetooth session")
-            eq = parse_d80_profile(frame.data)
-            if eq is None:
-                raise UltimeaCommandError("Style response is not a valid D80 profile")
-            self._apply_custom_profile(eq.profile, eq.gains_tenths_db)
-            self._async_notify_listeners()
-
-    async def async_reset_style(self) -> None:
-        """Select Style and reset its curve to the recorded neutral/center values."""
-        await self.async_set_style_preset("flat")
-
-    async def async_set_eq_band(self, index: int, gain_tenths_db: int) -> None:
-        """Edit Custom EQ only, never silently replace a selected Style curve."""
-        if not 0 <= int(index) < len(EQ_FREQUENCIES_HZ):
-            raise ValueError(f"Invalid EQ band index: {index}")
-        if not self.supports(Feature.EQUALIZER):
-            raise UltimeaCommandError("10-band equalizer is not supported by this device")
-        if profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE:
-            if (not self.control_feature_available(Feature.EQUALIZER)
-                    or not EQ_GAIN_MIN_TENTHS_DB <= gain_tenths_db <= EQ_GAIN_MAX_TENTHS_DB
-                    or gain_tenths_db % EQ_GAIN_STEP_TENTHS_DB):
-                raise UltimeaCommandError("Apollo EQ requires a verified V36/v1 profile and whole dB from -6 to +6")
-            async with self._sound_mode_lock:
-                with self._connection_activity():
-                    # Obtain a complete current curve in the same BLE session,
-                    # without activating Custom EQ if another mode is selected.
-                    await self.async_ensure_connected()
-                    generation = self._session_generation
-                    if (self.state.raw_sound_mode != EQ_CUSTOM_PROFILE
-                            or self.state.eq_profile_id != EQ_CUSTOM_PROFILE
-                            or self.state.eq_band_gains_tenths_db is None):
-                        raise UltimeaCommandError("Select Custom EQ before changing EQ bands")
-                    gains = await self._async_read_profile_locked(EQ_CUSTOM_PROFILE, activate=False)
-                    if generation != self._session_generation:
-                        raise UltimeaCommandError("Apollo Custom EQ Bluetooth session changed")
-                    updated = list(gains)
-                    updated[int(index)] = int(gain_tenths_db)
-                    if tuple(updated) == gains:
-                        return
-                    payload = build_equalizer_payload(updated, profile=EQ_CUSTOM_PROFILE)
-                    frame = await self._async_apollo_control(
-                        Feature.EQUALIZER, CMD_SOUND_MODE, payload, timeout=2.5,
-                        expected_custom_curve=gains, expected_custom_generation=generation,
-                    )
-                    eq = parse_d80_profile(frame.data) if frame is not None else None
-                    if eq is None or eq.profile != EQ_CUSTOM_PROFILE or eq.gains_tenths_db != tuple(updated):
-                        raise UltimeaCommandError("Apollo Custom EQ edit was not confirmed")
-                    self._apply_custom_profile(eq.profile, eq.gains_tenths_db)
-                    self._async_notify_listeners()
-            return
-        gain = max(EQ_GAIN_MIN_TENTHS_DB, min(EQ_GAIN_MAX_TENTHS_DB, int(gain_tenths_db)))
-        async with self._sound_mode_lock:
-            mode = await self.async_query(GROUP_INFO, INFO_SOUND_MODE, timeout=1.5)
-            eq = self._profile_info_curve(mode)
-            if mode != bytes([EQ_CUSTOM_PROFILE]) and (
-                eq is None or eq.profile != EQ_CUSTOM_PROFILE
-                or self.state.eq_profile_id != EQ_CUSTOM_PROFILE
-                or self.state.eq_band_gains_tenths_db != eq.gains_tenths_db
-            ):
-                raise UltimeaCommandError("Select Custom EQ before changing EQ bands")
-            gains = self.state.eq_band_gains_tenths_db
-            if gains is None or self.state.eq_profile_id != EQ_CUSTOM_PROFILE:
-                gains = await self._async_read_profile_locked(EQ_CUSTOM_PROFILE, activate=False)
-            updated = list(gains)
-            updated[int(index)] = gain
-            payload = build_equalizer_payload(updated, profile=EQ_CUSTOM_PROFILE)
-            frame = await self._async_request(
-                GROUP_CONTROL, CMD_SOUND_MODE, payload,
-                expected_data=payload, timeout=2.5,
-            )
-            if frame.data != payload:
-                raise UltimeaCommandError("Custom EQ write was not confirmed")
-            self._apply_custom_profile(EQ_CUSTOM_PROFILE, tuple(updated))
-            self._async_notify_listeners()
 
     async def async_set_xupmix(self, enabled: bool) -> None:
         """Set X-Upmix using the model's captured acknowledgement policy."""

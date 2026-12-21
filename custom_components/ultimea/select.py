@@ -25,9 +25,9 @@ from .const import (
 )
 from .device import UltimeaDevice, UltimeaError
 from .entity import UltimeaEntity
-from .eq_style import APOLLO_STYLE_PRESETS, identify_style_preset
+from .eq_style import identify_style_preset
 from .protocol import EQ_STYLE_PROFILE
-from .profiles import APOLLO_S40_PRO_PROFILE, APOLLO_STANDBY_VALUES, can_write_feature, profile_for_model
+from .profiles import can_write_feature, profile_for_model
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -57,19 +57,18 @@ async def _set_style(device: UltimeaDevice, value: str) -> None:
     await device.async_set_style_preset(value)
 
 
-def _get_apollo_style(device: UltimeaDevice) -> str | None:
+def _get_style(device: UltimeaDevice) -> str | None:
     gains = device.state.eq_band_gains_tenths_db
     if (device.state.sound_mode is not SoundMode.STYLE
             or device.state.eq_profile_id != EQ_STYLE_PROFILE or gains is None):
         return None
-    return identify_style_preset(gains, apollo=True)
+    return identify_style_preset(gains, presets=profile_for_model(device.identity.model).style_presets)
 
 
-APOLLO_STYLE_SELECT = UltimeaSelectDescription(
+STYLE_SELECT = UltimeaSelectDescription(
     key="style_preset", translation_key="style_preset", feature=Feature.STYLE, entity_category=None,
-    options=[name for name in ("flat", "bass", "top", "rock", "right", "classical", "bottom", "pop", "left")
-             if name in APOLLO_STYLE_PRESETS],
-    getter=_get_apollo_style, setter=_set_style,
+    options=["flat", "bass", "top", "rock", "right", "classical", "bottom", "pop", "left"],
+    getter=_get_style, setter=_set_style,
 )
 
 
@@ -116,8 +115,8 @@ async def async_setup_entry(
 ) -> None:
     runtime: UltimeaRuntimeData = entry.runtime_data
     descriptions = SELECTS
-    if profile_for_model(runtime.device.identity.model) is APOLLO_S40_PRO_PROFILE:
-        descriptions += (APOLLO_STYLE_SELECT,)
+    if profile_for_model(runtime.device.identity.model).style_select:
+        descriptions += (STYLE_SELECT,)
     async_add_entities(
         [
             UltimeaSelect(runtime.device, description)
@@ -138,13 +137,16 @@ class UltimeaSelect(UltimeaEntity, SelectEntity):
         super().__init__(device)
         self.entity_description = description
         self._attr_unique_id = f"{device.identity.serial or device.address}_{description.key}"
+        if description.feature is Feature.STYLE:
+            self._attr_options = [name for name in description.options
+                                  if name in profile_for_model(device.identity.model).style_presets]
         if (description.feature is Feature.BRIGHTNESS
-                and profile_for_model(device.identity.model) is APOLLO_S40_PRO_PROFILE):
+                and profile_for_model(device.identity.model).display_off):
             self._attr_options = [item.value for item in Brightness]
         if (description.feature is Feature.AUTO_STANDBY
-                and profile_for_model(device.identity.model) is APOLLO_S40_PRO_PROFILE):
+                and profile_for_model(device.identity.model).standby_values):
             self._attr_options = [option.value for option in Standby
-                                  if STANDBY_TO_MINUTES[option] in APOLLO_STANDBY_VALUES]
+                                  if STANDBY_TO_MINUTES[option] in profile_for_model(device.identity.model).standby_values]
         elif description.feature is Feature.AUTO_STANDBY and device.capabilities.standby_options:
             supported = {
                 MINUTES_TO_STANDBY[m].value
@@ -162,7 +164,8 @@ class UltimeaSelect(UltimeaEntity, SelectEntity):
     def current_option(self) -> str | None:
         current = self.entity_description.getter(self.device)
         if (self.entity_description.feature in (Feature.BRIGHTNESS, Feature.AUTO_STANDBY)
-                and profile_for_model(self.device.identity.model) is APOLLO_S40_PRO_PROFILE):
+                and (profile_for_model(self.device.identity.model).display_off
+                     or profile_for_model(self.device.identity.model).standby_values)):
             return current if current in self.options else None
         return current
 

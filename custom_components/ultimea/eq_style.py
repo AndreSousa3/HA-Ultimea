@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from types import MappingProxyType
 
 from .protocol import (
@@ -39,23 +40,26 @@ APOLLO_STYLE_PRESETS = MappingProxyType({
 })
 
 
-def build_style_payload(preset: str, *, apollo: bool = False) -> bytes:
+def build_style_payload(preset: str, *, apollo: bool = False,
+                        presets: Mapping[str, tuple[int, ...]] | None = None) -> bytes:
     """Build exactly one recorded Style curve; reject unknown names."""
     try:
-        gains = (APOLLO_STYLE_PRESETS if apollo else STYLE_PRESETS)[preset]
+        gains = (presets if presets is not None else (APOLLO_STYLE_PRESETS if apollo else STYLE_PRESETS))[preset]
     except KeyError as err:
         raise ValueError(f"Unknown ULTIMEA Style preset: {preset}") from err
     return build_equalizer_payload(gains, profile=EQ_STYLE_PROFILE)
 
 
-def identify_style_preset(gains: tuple[int, ...], *, apollo: bool = False) -> str | None:
+def identify_style_preset(gains: tuple[int, ...], *, apollo: bool = False,
+                          presets: Mapping[str, tuple[int, ...]] | None = None) -> str | None:
     """Name exact captured curves only; never guess from a nearest curve."""
-    presets = APOLLO_STYLE_PRESETS if apollo else STYLE_PRESETS
+    if presets is None:
+        presets = APOLLO_STYLE_PRESETS if apollo else STYLE_PRESETS
     return next((name for name, curve in presets.items() if gains == curve), None)
 
 
-def parse_d80_profile(data: bytes) -> UltimeaEqualizerPayload | None:
-    """Validate the complete known D80 custom profile before exposing its state."""
+def parse_curve_profile(data: bytes) -> UltimeaEqualizerPayload | None:
+    """Validate the complete known ten-band custom profile before exposing its state."""
     eq = parse_equalizer_payload(data)
     if (
         eq is None
@@ -66,3 +70,7 @@ def parse_d80_profile(data: bytes) -> UltimeaEqualizerPayload | None:
     ):
         return None
     return eq
+
+
+# Compatibility for existing callers and capture regression tests.
+parse_d80_profile = parse_curve_profile

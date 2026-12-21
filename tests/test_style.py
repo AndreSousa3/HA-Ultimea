@@ -84,7 +84,7 @@ def code(monkeypatch):
     package = module('_ultimea_style_test', UltimeaRuntimeData=SimpleNamespace)
     package.__path__ = [str(COMPONENT)]
     loaded = SimpleNamespace(bluetooth=bt)
-    for name in ('const', 'protocol', 'eq_style', 'profiles', 'models', 'device', 'runtime',
+    for name in ('const', 'protocol', 'eq_style', 'profiles', 'models', 'device', 'control_adapters', 'audio', 'runtime',
                  'entity', 'sensor', 'binary_sensor', 'button', 'media_player', 'number', 'select', 'switch'):
         fullname = f'_ultimea_style_test.{name}'
         spec = importlib.util.spec_from_file_location(fullname, COMPONENT / f'{name}.py')
