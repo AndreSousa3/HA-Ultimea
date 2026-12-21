@@ -43,7 +43,7 @@ runs. Background profile readback is conditional on a fresh current-mode respons
 for the same profile, rechecked immediately before the profile request. No fresh
 confirmation means no profile activation and unavailable curve values. This
 conditional implementation is not a claim that every D80 firmware reports
-active Style through INFO 01:08; that hardware readback coverage remains limited.
+active Style through INFO 01:08; that hardware readback coverage remains limited. Since 2026.12.21b5, the shared advanced-audio decoder also accepts a validated complete INFO 01:08 table when returned by a verified EQ/Style-capable model. Apollo V36 has hardware evidence for this format, while D80 retains its original scalar-mode/selector fallback. See [the protocol notes](PROTOCOL.md#december-21-b4-live-info-readback).
 
 Sound-mode/curve operations are serialized, and reads wait for a matching full
 profile rather than accepting the one-byte mode acknowledgment. Writes require

@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.21b5
+
+- **Apollo S40 Pro (#45):** the contributor confirmed Style Rock/Bass/Classic and independent Custom EQ band edits in b4. The new HA debug logs prove that INFO 01:08 returns the complete active 41-byte table for both modes. Decode and publish the reported profile and all ten gains directly at startup/reload/reconnect/wake, without selecting or resetting the profile. Read the current Custom EQ table before writing a single changed gain; preserve all other bands and existing live V36/v1/power/session/full-echo guards. Style diagnostics are intentionally unavailable in Custom EQ.
+- Share validated full INFO curve decoding with verified EQ/Style-capable D80 Boom and D80; retain their existing scalar-mode/selector fallback. No new controls or inferred readback capability for other models. The full INFO format is hardware-confirmed on Apollo, not yet independently confirmed on D80. Regression fixtures contain the two exact contributor payloads. Hardware reload/wake retest requested. Thanks @Diablec!
+
 ## 2026.12.21b4
 
 - **Apollo S40 Pro (#45):** fix b3's rejected Custom EQ band and Style preset writes after successful profile selection. The captured 02:04 full profile reply, not the unverified scalar 01:08 readback for profiles 07/08, now authorizes explicit edits. Style preset requests select Style and require the complete table first; Custom EQ requires an already confirmed same-session curve, reselects Custom EQ to retrieve all ten bands, and preserves the other nine. Retain the live V36/v1, power, session and exact write-echo guards. Passive refresh still never activates an unconfirmed profile; persistence after reload requires further evidence if INFO does not report the active advanced mode. Hardware retest requested. Thanks @Diablec!

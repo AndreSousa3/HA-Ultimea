@@ -26,6 +26,11 @@ CONFIG_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_app_config.txt
 READBACK_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_app_config_readback.txt"))
 STYLE_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_volume_style.txt"))
 CUSTOM_EQ_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_custom_eq.txt"))
+INFO_STYLE, INFO_CUSTOM = [
+    bytes.fromhex(line)
+    for line in CAPTURE.with_name("apollo_s40_pro_v36_profile_info.txt").read_text().splitlines()
+    if not line.startswith("#")
+]
 ACKS = {}
 for events in (EVENTS, REMAINING_EVENTS, MUTE_EVENTS, CONFIG_EVENTS, STYLE_EVENTS, CUSTOM_EQ_EVENTS):
     for i, (_, direction, frame) in enumerate(events):
@@ -64,7 +69,13 @@ def apollo_peer(code):
                 if direction == "BAR->APP" and frame[3:5] == b"\x00\x00")))
         elif group == 1 and cmd in state:
             peer.trace.append((group, cmd, b""))
-            peer.rx(group, cmd, state[cmd])
+            data = state[cmd]
+            if cmd == 8 and not state.get("fixed_mode_info"):
+                if data == b"\x07":
+                    data = state["custom_curve"]
+                elif data == b"\x08":
+                    data = state["style_curve"]
+            peer.rx(group, cmd, data)
         elif group == 2:
             packet = bytes(packet)
             peer.trace.append((group, cmd, packet[5:-1]))
@@ -528,11 +539,15 @@ def test_apollo_standby_physical_wake_reads_actual_setting_on_same_link(code):
         # Unsolicited power change while BLE stays connected.
         state[13] = b"\x01"
         state[11] = b"\x03"
+        state[8] = INFO_STYLE
         peer.rx(2, 9, b"\x01")
         assert len(tasks) == 1
         await tasks.pop()
         assert dev.state.standby_minutes == 60
         assert (1, 0x0b, b"") in peer.trace
+        assert (1, 8, b"") in peer.trace
+        assert dev.state.eq_profile_id == 8
+        assert dev.state.eq_band_gains_tenths_db == code.eq_style.APOLLO_STYLE_PRESETS["classical"]
         assert not any(g == 2 for g, _, _ in peer.trace)
         # A queued wake read must not follow the device across a BLE session.
         peer.rx(2, 9, b"\x00")
@@ -597,10 +612,12 @@ def test_apollo_style_selector_full_echo_and_distinct_custom_eq(code):
             assert player.extra_state_attributes["style_preset"] == name
             assert [x for x in peer.trace if x[0] == 2][-1] == (
                 2, 4, code.eq_style.build_style_payload(name, apollo=True))
-        # Confirmed Style is refreshed only while it is actually active.
+        # Confirmed Style is read directly from the active INFO table.
         assert state[8] == b"\x08"
+        peer.trace.clear()
         await dev.async_refresh_state()
         assert player.sound_mode == "Style"
+        assert not any(x[0] == 2 for x in peer.trace)
         await player.async_select_sound_mode("Music")
         assert style.current_option is None and dev.state.eq_band_gains_tenths_db is None
         writes = [x for x in peer.trace if x[0] == 2]
@@ -753,14 +770,88 @@ def test_apollo_custom_eq_entities_and_fresh_current_curve(code):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("scalar_mode", [b"\x01", b"\x02", b"\x00", b"\x07\x00"])
-def test_apollo_b3_report_profile_edits_do_not_depend_on_scalar_info(code, scalar_mode):
+@pytest.mark.parametrize("data", [INFO_STYLE, INFO_CUSTOM])
+def test_apollo_b4_hardware_info_restores_mode_and_curve_with_no_control_write(code, data):
     async def run():
         dev, peer, state = apollo_peer(code)
         p = code.protocol
-        # Model the reported mismatch, not a claimed hardware INFO value:
-        # the full 07/08 selector replies work, but INFO 01:08 does not
-        # necessarily return a one-byte active profile ID.
+        eq = code.eq_style.parse_d80_profile(data)
+        assert len(data) == 41 and eq.frequencies_hz == p.EQ_FREQUENCIES_HZ
+        state[8] = bytes([eq.profile])
+        state["style_curve" if eq.profile == 8 else "custom_curve"] = data
+        player = code.media_player.UltimeaMediaPlayer(dev, None)
+        entry = SimpleNamespace(runtime_data=SimpleNamespace(device=dev))
+        numbers, selects = [], []
+        await code.number.async_setup_entry(None, entry, numbers.extend)
+        await code.select.async_setup_entry(None, entry, selects.extend)
+        style = next(e for e in selects if e.entity_description.feature is code.const.Feature.STYLE)
+        sensors = [code.sensor.UltimeaStyleBand(dev, i, hz) for i, hz in enumerate(p.EQ_FREQUENCIES_HZ)]
+        # Fresh runtime, no remembered profile, then a real reload query.
+        await dev.async_refresh_state()
+        assert [x for x in peer.trace if x[0] == 2] == []
+        assert dev.state.eq_profile_id == eq.profile
+        assert dev.state.eq_band_gains_tenths_db == eq.gains_tenths_db
+        if eq.profile == 8:
+            assert player.sound_mode == "Style" and style.current_option == "classical"
+            assert [s.native_value for s in sensors] == [x / 10 for x in eq.gains_tenths_db]
+            assert not any(e.available for e in numbers)
+        else:
+            assert player.sound_mode == "Custom EQ" and style.current_option is None
+            assert [n.native_value for n in numbers] == [6, 6, 6, 6, 6, 5, 3, 6, 6, 6]
+            assert not any(s.available for s in sensors)
+            peer.trace.clear()
+            await numbers[5].async_set_native_value(4)
+            expected = p.build_equalizer_payload((60,) * 5 + (40, 30) + (60,) * 3)
+            assert (1, 8, b"") in peer.trace
+            assert [x for x in peer.trace if x[0] == 2] == [(2, 4, expected)]
+            assert numbers[5].native_value == 4 and numbers[6].native_value == 3
+        # Session reset drops evidence, but a new INFO reply restores it.
+        dev._reset_safe_code_session()
+        peer.trace.clear()
+        await dev.async_refresh_state()
+        assert dev.state.eq_profile_id == eq.profile
+        assert not any(x[0] == 2 for x in peer.trace)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("bad", ["length", "frequency", "gain", "profile", "firmware", "protocol", "transport", "off"])
+def test_apollo_profile_info_rejects_bad_or_unverified_data(code, bad):
+    async def run():
+        dev, peer, state = apollo_peer(code)
+        data = bytearray(INFO_CUSTOM)
+        if bad == "length":
+            data.pop()
+        elif bad == "frequency":
+            data[1] = 0
+        elif bad == "gain":
+            data[3] = 61
+        elif bad == "profile":
+            data[0] = 9
+        elif bad == "firmware":
+            dev.identity.firmware = "V37"
+        elif bad == "protocol":
+            dev.identity.protocol_version = 2
+            state[1] = b"\x02\x00"
+        elif bad == "transport":
+            dev._transport = "unverified"
+        else:
+            state[13] = b"\x00"
+        state[8] = bytes(data)
+        await dev.async_refresh_state()
+        assert dev.state.eq_profile_id is None
+        assert dev.state.eq_band_gains_tenths_db is None
+        assert dev.state.sound_mode is None
+        assert not any(x[0] == 2 for x in peer.trace)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("scalar_mode", [b"\x01", b"\x02", b"\x00", b"\x07", b"\x07\x00"])
+def test_apollo_unconfirmed_info_never_selects_custom_on_read_or_edit(code, scalar_mode):
+    async def run():
+        dev, peer, state = apollo_peer(code)
+        p = code.protocol
+        # A scalar or malformed INFO reply cannot prove a current editable
+        # Custom curve, even if an earlier selector was acknowledged.
         state[8] = scalar_mode
         state["fixed_mode_info"] = True
         state["custom_curve"] = p.build_equalizer_payload((60,) * 10)
@@ -774,11 +865,10 @@ def test_apollo_b3_report_profile_edits_do_not_depend_on_scalar_info(code, scala
         await player.async_select_sound_mode("Custom EQ")
         assert all(e.available and e.native_value == 6 for e in numbers)
         peer.trace.clear()
-        await numbers[0].async_set_native_value(5)
-        expected = p.build_equalizer_payload((50,) + (60,) * 9)
-        assert [x for x in peer.trace if x[0] == 2] == [(2, 4, b"\x07"), (2, 4, expected)]
-        assert not any(x[:2] == (1, 8) for x in peer.trace)
-        assert numbers[0].native_value == 5 and all(e.native_value == 6 for e in numbers[1:])
+        with pytest.raises(code.device.UltimeaError, match="not confirmed active"):
+            await dev.async_set_eq_band(0, 50)
+        assert not any(x[0] == 2 for x in peer.trace)
+        assert not any(e.available for e in numbers)
         await player.async_select_sound_mode("Style")
         assert style.current_option == "rock"
         peer.trace.clear()
@@ -792,22 +882,24 @@ def test_apollo_b3_report_profile_edits_do_not_depend_on_scalar_info(code, scala
         await dev.async_refresh_state()
         assert not any(x[0] == 2 for x in peer.trace)
         assert not any(e.available for e in numbers)
-        # Explicitly selecting Custom again recovers the stored gains.
+        # Explicitly selecting Custom again recovers the stored gains
+        # without an implicit selection during refresh.
         await player.async_select_sound_mode("Custom EQ")
-        assert numbers[0].native_value == 5
+        assert numbers[0].native_value == 6
     asyncio.run(run())
 
 
 @pytest.mark.parametrize("change", ["mode_push", "disconnect"])
-def test_apollo_custom_reselect_rejects_lost_profile_evidence(code, change):
+def test_apollo_custom_write_rejects_lost_profile_evidence(code, change):
     async def run():
-        dev, peer, _ = apollo_peer(code)
+        dev, peer, state = apollo_peer(code)
         await dev.async_read_custom_eq(activate=True)
         original = peer.write_gatt_char
         async def changed(uuid, packet, response=False):
             await original(uuid, packet, response=response)
             if packet[3:5] == b"\x01\x0d":
                 if change == "mode_push":
+                    state[8] = b"\x02"
                     peer.rx(2, 4, b"\x02")
                 else:
                     dev._reset_safe_code_session(preserve_mode=True)

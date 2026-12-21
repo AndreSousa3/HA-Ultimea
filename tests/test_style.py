@@ -320,6 +320,34 @@ def test_full_refresh_only_reads_freshly_active_profile(code,mode):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("model", ["Poseidon D80 Boom", "Poseidon D80"])
+@pytest.mark.parametrize("mode", [7, 8])
+def test_d80_shared_full_info_curve_readback_is_readonly_if_returned(code, model, mode):
+    async def run():
+        dev, peer = device_with_peer(code, model=model, mode=mode)
+        peer.mode_reply = peer.curves[mode]
+        await dev.async_refresh_state()
+        assert dev.state.eq_profile_id == mode
+        assert dev.state.eq_band_gains_tenths_db == code.eq_style.parse_d80_profile(peer.mode_reply).gains_tenths_db
+        assert not any(g == 2 for g, _, _ in peer.trace)
+        if mode == 7:
+            await dev.async_set_eq_band(0, 40)
+            assert dev.state.eq_band_gains_tenths_db[0] == 40
+            assert len([r for r in peer.trace if r[0] == 2]) == 1
+    asyncio.run(run())
+
+
+def test_full_mode_info_does_not_enable_unverified_advanced_profile(code):
+    async def run():
+        dev, peer = device_with_peer(code, model="Poseidon M60")
+        peer.mode_reply = code.eq_style.build_style_payload("classical")
+        await dev.async_refresh_state()
+        assert dev.state.eq_profile_id is None
+        assert dev.state.eq_band_gains_tenths_db is None
+        assert not any(g == 2 for g, _, _ in peer.trace)
+    asyncio.run(run())
+
+
 def test_failed_mode_query_never_restores_cached_style(code):
     async def run():
         dev,peer=device_with_peer(code)
