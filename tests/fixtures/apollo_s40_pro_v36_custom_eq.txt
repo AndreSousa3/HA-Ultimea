@@ -1,0 +1,81 @@
+# Candidate ULTIMEA numeric frames (relative times; no addresses or serial/name queries)
+# Review the report before sharing. Match app actions to these lines; a frame alone does not prove a feature.
+# Exported frames: 72; omitted valid frames: 6
++0.000s link=1 APP->BAR 01:01 aa 00 00 01 01 ac
++0.024s link=1 BAR->APP 01:01 bb 02 00 01 01 01 00 ad
+# omitted +0.077s link=1 APP->BAR 00:01 payload_len=2
+# omitted +0.091s link=1 BAR->APP 00:01 payload_len=2
++0.111s link=1 APP->BAR 00:00 aa 00 00 00 00 aa
++0.137s link=1 BAR->APP 00:00 bb 11 00 00 00 00 00 00 00 01 00 01 01 01 00 00 00 01 01 00 01 01 b2
++0.211s link=1 APP->BAR 02:09 aa 01 00 02 09 01 b6
++0.226s link=1 BAR->APP 02:09 bb 01 00 02 09 01 b6
++0.235s link=1 APP->BAR 01:0d aa 00 00 01 0d b8
++0.260s link=1 BAR->APP 01:0d bb 01 00 01 0d 01 b9
+# omitted +0.268s link=1 APP->BAR 01:02 payload_len=0
+# omitted +0.283s link=1 BAR->APP 01:02 payload_len=14
++0.292s link=1 APP->BAR 01:06 aa 00 00 01 06 b1
++0.305s link=1 BAR->APP 01:06 bb 01 00 01 06 03 b4
++0.313s link=1 APP->BAR 01:07 aa 00 00 01 07 b2
++0.328s link=1 BAR->APP 01:07 bb 01 00 01 07 0c be
++0.338s link=1 APP->BAR 01:08 aa 00 00 01 08 b3
++0.361s link=1 BAR->APP 01:08 bb 01 00 01 08 02 b5
++0.368s link=1 APP->BAR 01:0e aa 00 00 01 0e b9
++0.384s link=1 BAR->APP 01:0e bb 01 00 01 0e 01 ba
+# omitted +0.402s link=1 APP->BAR 01:04 payload_len=0
+# omitted +0.429s link=1 BAR->APP 01:04 payload_len=17
++0.439s link=1 APP->BAR 01:05 aa 00 00 01 05 b0
++0.451s link=1 BAR->APP 01:05 bb 02 00 01 05 24 00 d4
++59.793s link=1 APP->BAR 02:04 aa 01 00 02 04 08 b8
++60.077s link=1 BAR->APP 02:04 bb 29 00 02 04 08 1f 00 32 00 3e 00 23 00 7d 00 e2 ff fa 00 32 00 f4 01 ec ff e8 03 0f 00 d0 07 23 00 a0 0f 28 00 40 1f 2d 00 80 3e 2d 00 16
++71.572s link=1 APP->BAR 02:04 aa 01 00 02 04 07 b7
++71.856s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 00 00 3e 00 00 00 7d 00 00 00 fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 0e
++237.697s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 c4 ff 3e 00 00 00 7d 00 00 00 fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 d1
++237.972s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 c4 ff 3e 00 00 00 7d 00 00 00 fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 d1
++239.987s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 00 00 fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 94
++240.266s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 00 00 fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 94
++241.047s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 57
++241.325s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 57
++243.223s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 1a
++243.495s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 1a
++245.470s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 dd
++245.745s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 dd
++247.776s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 c4 ff d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 a0
++248.051s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 c4 ff d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 a0
++249.606s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 c4 ff d0 07 c4 ff a0 0f 00 00 40 1f 00 00 80 3e 00 00 63
++249.885s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 c4 ff d0 07 c4 ff a0 0f 00 00 40 1f 00 00 80 3e 00 00 63
++250.097s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 c4 ff d0 07 c4 ff a0 0f f6 ff 40 1f 00 00 80 3e 00 00 58
++250.391s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 c4 ff d0 07 c4 ff a0 0f f6 ff 40 1f 00 00 80 3e 00 00 58
++252.324s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 c4 ff d0 07 c4 ff a0 0f c4 ff 40 1f 00 00 80 3e 00 00 26
++252.596s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 c4 ff d0 07 c4 ff a0 0f c4 ff 40 1f 00 00 80 3e 00 00 26
++254.310s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 c4 ff d0 07 c4 ff a0 0f c4 ff 40 1f c4 ff 80 3e 00 00 e9
++254.588s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 c4 ff d0 07 c4 ff a0 0f c4 ff 40 1f c4 ff 80 3e 00 00 e9
++256.220s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 c4 ff d0 07 c4 ff a0 0f c4 ff 40 1f c4 ff 80 3e c4 ff ac
++256.511s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 c4 ff d0 07 c4 ff a0 0f c4 ff 40 1f c4 ff 80 3e c4 ff ac
++283.703s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 00 00 3e 00 00 00 7d 00 00 00 fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 0e
++283.984s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 00 00 3e 00 00 00 7d 00 00 00 fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 0e
++292.677s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 3c 00 3e 00 00 00 7d 00 00 00 fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 4a
++292.961s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 3c 00 3e 00 00 00 7d 00 00 00 fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 4a
++294.450s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 00 00 fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 86
++294.728s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 00 00 fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 86
++296.378s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 c2
++296.651s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 c2
++298.438s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 fe
++298.721s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 fe
++300.401s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 3c 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 3a
++300.692s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 3c 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 3a
++302.309s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 3c 00 e8 03 3c 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 76
++302.602s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 3c 00 e8 03 3c 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 76
++304.338s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 3c 00 e8 03 3c 00 d0 07 3c 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 b2
++304.616s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 3c 00 e8 03 3c 00 d0 07 3c 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 b2
++306.465s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 3c 00 e8 03 3c 00 d0 07 3c 00 a0 0f 3c 00 40 1f 00 00 80 3e 00 00 ee
++306.742s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 3c 00 e8 03 3c 00 d0 07 3c 00 a0 0f 3c 00 40 1f 00 00 80 3e 00 00 ee
++308.560s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 3c 00 e8 03 3c 00 d0 07 3c 00 a0 0f 3c 00 40 1f 3c 00 80 3e 00 00 2a
++308.835s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 3c 00 e8 03 3c 00 d0 07 3c 00 a0 0f 3c 00 40 1f 3c 00 80 3e 00 00 2a
++310.599s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 3c 00 e8 03 3c 00 d0 07 3c 00 a0 0f 3c 00 40 1f 3c 00 80 3e 3c 00 66
++310.882s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 3c 00 e8 03 3c 00 d0 07 3c 00 a0 0f 3c 00 40 1f 3c 00 80 3e 3c 00 66
++324.366s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 00 00 3e 00 00 00 7d 00 00 00 fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 0e
++324.652s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 00 00 3e 00 00 00 7d 00 00 00 fa 00 00 00 f4 01 00 00 e8 03 00 00 d0 07 00 00 a0 0f 00 00 40 1f 00 00 80 3e 00 00 0e
++332.655s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 c4 ff d0 07 c4 ff a0 0f c4 ff 40 1f c4 ff 80 3e c4 ff ac
++332.932s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 c4 ff 3e 00 c4 ff 7d 00 c4 ff fa 00 c4 ff f4 01 c4 ff e8 03 c4 ff d0 07 c4 ff a0 0f c4 ff 40 1f c4 ff 80 3e c4 ff ac
++340.234s link=1 APP->BAR 02:04 aa 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 3c 00 e8 03 3c 00 d0 07 3c 00 a0 0f 3c 00 40 1f 3c 00 80 3e 3c 00 66
++340.514s link=1 BAR->APP 02:04 bb 29 00 02 04 07 1f 00 3c 00 3e 00 3c 00 7d 00 3c 00 fa 00 3c 00 f4 01 3c 00 e8 03 3c 00 d0 07 3c 00 a0 0f 3c 00 40 1f 3c 00 80 3e 3c 00 66

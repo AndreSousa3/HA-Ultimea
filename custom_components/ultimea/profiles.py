@@ -518,7 +518,7 @@ APOLLO_SOURCES = {source: SOURCE_TO_VALUE[source] for source in (
 APOLLO_SOURCES[Source.EARC] = 0x00
 APOLLO_FEATURES = frozenset({
     Feature.POWER, Feature.VOLUME, Feature.SOURCE, Feature.SOUND_MODE, Feature.BRIGHTNESS, Feature.MUTE,
-    Feature.PROMPT_SOUND, Feature.SCREEN_TIMEOUT, Feature.AUTO_STANDBY, Feature.STYLE,
+    Feature.PROMPT_SOUND, Feature.SCREEN_TIMEOUT, Feature.AUTO_STANDBY, Feature.STYLE, Feature.EQUALIZER,
 })
 APOLLO_CONTROL_VALUES = {
     Feature.POWER: frozenset({0, 1}),
@@ -551,7 +551,7 @@ APOLLO_S40_PRO_PROFILE = UltimeaModelProfile(
     source_info_values={v: k for k, v in APOLLO_SOURCES.items()},
     source_push_values={v: k for k, v in APOLLO_SOURCES.items()},
     source_names={Source.EARC: "ARC"},
-    sound_mode_values={**STANDARD_MODES, SoundMode.STYLE: 0x08},
+    sound_mode_values={**STANDARD_MODES, SoundMode.CUSTOM: 0x07, SoundMode.STYLE: 0x08},
     default_volume_max=APOLLO_VOLUME_CEILING,
     observed_state_sensors=True,
     power_on_supported=True,

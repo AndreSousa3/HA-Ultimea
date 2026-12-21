@@ -25,18 +25,21 @@ REMOTE_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_remote.txt"))
 CONFIG_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_app_config.txt"))
 READBACK_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_app_config_readback.txt"))
 STYLE_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_volume_style.txt"))
+CUSTOM_EQ_EVENTS = read_events(CAPTURE.with_name("apollo_s40_pro_v36_custom_eq.txt"))
 ACKS = {}
-for events in (EVENTS, REMAINING_EVENTS, MUTE_EVENTS, CONFIG_EVENTS, STYLE_EVENTS):
+for events in (EVENTS, REMAINING_EVENTS, MUTE_EVENTS, CONFIG_EVENTS, STYLE_EVENTS, CUSTOM_EQ_EVENTS):
     for i, (_, direction, frame) in enumerate(events):
         if direction == "APP->BAR" and frame[3] == 2:
             link, rx_direction, rx = events[i + 1]
             assert rx_direction == "BAR->APP"
-            if frame[3:6] == b"\x02\x04\x08" and len(frame) == 7:
+            if frame[3:5] == b"\x02\x04" and frame[5:6] in (b"\x07", b"\x08") and len(frame) == 7:
                 assert rx[3:6] == frame[3:6] and len(rx) == 47
             else:
                 assert rx[3:] == frame[3:]
             assert link == events[i][0]
-            ACKS[frame] = rx
+            # Keep the older Style selection's captured flat response for the
+            # existing Style fixture; the new trace began at another curve.
+            ACKS.setdefault(frame, rx)
 
 
 
@@ -47,7 +50,8 @@ def apollo_peer(code):
     original = peer.write_gatt_char
     state = {1: b"\x01\x00", 5: b"\x24\x00", 6: b"\x01", 7: b"\x0e", 8: b"\x01",
              13: b"\x01", 14: b"\x01", 15: b"\x02",
-             10: b"\x01", 11: b"\x06", 12: b"\x02"}
+             10: b"\x01", 11: b"\x06", 12: b"\x02",
+             "custom_curve": code.protocol.build_equalizer_payload((0,) * 10)}
     dev._async_create_runtime_task = lambda coro, *a, **k: coro.close()
 
     async def write(uuid, packet, response=False):
@@ -63,7 +67,20 @@ def apollo_peer(code):
         elif group == 2:
             packet = bytes(packet)
             peer.trace.append((group, cmd, packet[5:-1]))
-            dev._notification(None, bytearray(ACKS[packet]))
+            if cmd == 4 and packet[5] == 7:
+                # The peer stores the last table; selection reads it, never
+                # resets it. Replay captured echoes and simulate other valid edits.
+                data = packet[5:-1]
+                if len(data) == 41:
+                    state["custom_curve"] = data
+                    if packet in ACKS:
+                        dev._notification(None, bytearray(ACKS[packet]))
+                    else:
+                        peer.rx(2, 4, data)
+                else:
+                    peer.rx(2, 4, state["custom_curve"])
+            else:
+                dev._notification(None, bytearray(ACKS[packet]))
             # Raw captured Night/Movie mode pushes: no compensating SET.
             if cmd == 4 and packet[5] in (5, 1):
                 vals = (1, 20) if packet[5] == 5 else (2, 14)
@@ -90,12 +107,13 @@ def test_apollo_fixture_checksums_and_exact_control_profile(code):
     assert (len(REMAINING_EVENTS), len(MUTE_EVENTS), len(REMOTE_EVENTS)) == (58, 27, 32)
     assert len(CONFIG_EVENTS) == len(STYLE_EVENTS) == 60
     assert len(READBACK_EVENTS) == 62
-    for _, _, frame in EVENTS + REMAINING_EVENTS + MUTE_EVENTS + REMOTE_EVENTS + CONFIG_EVENTS + READBACK_EVENTS + STYLE_EVENTS:
+    assert len(CUSTOM_EQ_EVENTS) == 72
+    for _, _, frame in EVENTS + REMAINING_EVENTS + MUTE_EVENTS + REMOTE_EVENTS + CONFIG_EVENTS + READBACK_EVENTS + STYLE_EVENTS + CUSTOM_EQ_EVENTS:
         assert frame[-1] == (sum(frame[3:-1]) + 0xaa) & 255
     profile = code.profiles.profile_for_model("Apollo S40 Pro")
     assert set(profile.verified_features) == {
         c.Feature.POWER, c.Feature.VOLUME, c.Feature.SOURCE, c.Feature.SOUND_MODE, c.Feature.BRIGHTNESS, c.Feature.MUTE,
-        c.Feature.PROMPT_SOUND, c.Feature.SCREEN_TIMEOUT, c.Feature.AUTO_STANDBY, c.Feature.STYLE}
+        c.Feature.PROMPT_SOUND, c.Feature.SCREEN_TIMEOUT, c.Feature.AUTO_STANDBY, c.Feature.STYLE, c.Feature.EQUALIZER}
     assert code.profiles.source_options_for_model("Apollo S40 Pro") == ("ARC", "Optical", "AUX", "Bluetooth", "USB")
     assert code.profiles.decode_source_value("Apollo S40 Pro", 1, info=True) is c.Source.OPTICAL
     assert code.profiles.source_value_for_model("Apollo S40 Pro", c.Source.OPTICAL) == 1
@@ -170,7 +188,7 @@ def test_apollo_unknown_commands_and_values_never_transmit(code):
         dev, peer, _ = apollo_peer(code)
         for action in (lambda: dev.async_set_volume(101),
                        lambda: dev.async_set_source(code.const.Source.HDMI),
-                       lambda: dev.async_set_sound_mode(code.const.SoundMode.CUSTOM)):
+                       lambda: dev.async_set_sound_mode(code.const.SoundMode.STANDARD)):
             with pytest.raises(code.device.UltimeaCommandError):
                 await action()
         assert not peer.trace
@@ -557,13 +575,13 @@ def test_apollo_style_capture_exact_positions_and_volume(code):
         assert code.eq_style.identify_style_preset(eq.gains_tenths_db, apollo=True) == name
 
 
-def test_apollo_style_selector_full_echo_and_no_custom_eq(code):
+def test_apollo_style_selector_full_echo_and_distinct_custom_eq(code):
     async def run():
         dev, peer, state = apollo_peer(code)
         c = code.const
         player = code.media_player.UltimeaMediaPlayer(dev, None)
         assert "Style" in player.sound_mode_list
-        assert "Custom EQ" not in player.sound_mode_list
+        assert "Custom EQ" in player.sound_mode_list
         entities = []
         entry = SimpleNamespace(runtime_data=SimpleNamespace(device=dev))
         await code.select.async_setup_entry(None, entry, entities.extend)
@@ -587,8 +605,6 @@ def test_apollo_style_selector_full_echo_and_no_custom_eq(code):
         with pytest.raises(code.device.UltimeaCommandError):
             await dev.async_read_style(activate=False)
         assert [x for x in peer.trace if x[0] == 2] == writes
-        with pytest.raises(code.device.UltimeaCommandError):
-            await dev.async_set_sound_mode(c.SoundMode.CUSTOM)
         with pytest.raises(code.device.UltimeaCommandError):
             await dev.async_set_style_preset("invented")
         with pytest.raises(code.device.UltimeaCommandError):
@@ -669,4 +685,142 @@ def test_apollo_style_full_write_requires_active_curve_and_exact_echo(code):
         # confirm the requested Bass preset. Never publish requested gains.
         assert dev.state.eq_band_gains_tenths_db != code.eq_style.APOLLO_STYLE_PRESETS["bass"]
         assert [x for x in peer.trace if x[0] == 2][-1] == (2, 4, payload)
+    asyncio.run(run())
+
+
+def test_apollo_custom_eq_capture_proves_profile_and_each_band(code):
+    p = code.protocol
+    assert code.profiles.APOLLO_S40_PRO_PROFILE.wire_spec(code.const.Feature.EQUALIZER).write.command == 4
+    select = p.build_command(2, 4, b"\x07")
+    assert p.parse_equalizer_payload(ACKS[select][5:-1]).gains_tenths_db == (0,) * 10
+    writes = [f for _, direction, f in CUSTOM_EQ_EVENTS if direction == "APP->BAR"
+              and f[3:6] == b"\x02\x04\x07" and len(f) == 47]
+    assert len(writes) == 25
+    tables = [code.eq_style.parse_d80_profile(f[5:-1]) for f in writes]
+    assert all(t is not None and t.profile == 7 and t.frequencies_hz == p.EQ_FREQUENCIES_HZ for t in tables)
+    assert tables[10].gains_tenths_db == (-60,) * 10
+    assert tables[21].gains_tenths_db == (60,) * 10
+    assert [t.gains_tenths_db for t in tables[-3:]] == [(0,) * 10, (-60,) * 10, (60,) * 10]
+    assert all(ACKS[f][5:-1] == f[5:-1] for f in writes)
+    for i in range(10):
+        assert any(t.gains_tenths_db[i] == -60 for t in tables)
+        assert any(t.gains_tenths_db[i] == 60 for t in tables)
+
+
+def test_apollo_custom_eq_entities_and_fresh_current_curve(code):
+    async def run():
+        dev, peer, state = apollo_peer(code)
+        c, p = code.const, code.protocol
+        player = code.media_player.UltimeaMediaPlayer(dev, None)
+        entities = []
+        entry = SimpleNamespace(runtime_data=SimpleNamespace(device=dev))
+        await code.number.async_setup_entry(None, entry, entities.extend)
+        assert len(entities) == 10 and all(not e.available and e.native_value is None for e in entities)
+        assert [(e._frequency, e._attr_native_min_value, e._attr_native_max_value, e._attr_native_step)
+                for e in entities] == [(f, -6.0, 6.0, 1.0) for f in p.EQ_FREQUENCIES_HZ]
+        await player.async_select_sound_mode("Custom EQ")
+        assert player.sound_mode == "Custom EQ" and all(e.available and e.native_value == 0 for e in entities)
+        for i, entity in enumerate(entities):
+            await entity.async_set_native_value(-6)
+            assert entity.native_value == -6
+            assert [x for x in peer.trace if x[0] == 2][-1] == (
+                2, 4, p.build_equalizer_payload((-60,) * (i+1) + (0,) * (9-i)))
+        assert dev.state.eq_band_gains_tenths_db == (-60,) * 10
+        # A concurrent/select-on-app change must not overwrite nine stale bands.
+        state["custom_curve"] = p.build_equalizer_payload((20,) * 10)
+        await entities[3].async_set_native_value(6)
+        assert dev.state.eq_band_gains_tenths_db == (20, 20, 20, 60, 20, 20, 20, 20, 20, 20)
+        assert entities[0].native_value == 2 and entities[3].native_value == 6
+        count = len([x for x in peer.trace if x[0] == 2 and len(x[2]) == 41])
+        await entities[3].async_set_native_value(6)
+        assert len([x for x in peer.trace if x[0] == 2 and len(x[2]) == 41]) == count
+        await dev.async_refresh_state()
+        assert entities[3].native_value == 6
+        await player.async_select_sound_mode("Style")
+        assert all(not e.available and e.native_value is None for e in entities)
+        count = len([x for x in peer.trace if x[0] == 2])
+        with pytest.raises(code.device.UltimeaCommandError, match="not confirmed active"):
+            await dev.async_set_eq_band(0, 20)
+        assert len([x for x in peer.trace if x[0] == 2]) == count
+        await player.async_select_sound_mode("Custom EQ")
+        assert entities[3].native_value == 6
+        dev._reset_safe_code_session(preserve_mode=True)
+        assert all(not e.available and e.native_value is None for e in entities)
+        await dev.async_refresh_state()
+        assert entities[3].native_value == 6
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("reason", ["wrong_firmware", "wrong_protocol", "off", "wrong_transport"])
+def test_apollo_custom_eq_profile_guards(code, reason):
+    async def run():
+        dev, peer, state = apollo_peer(code)
+        if reason == "wrong_firmware":
+            state[5] = b"\x25\x00"
+        elif reason == "wrong_protocol":
+            state[1] = b"\x02\x00"
+        elif reason == "wrong_transport":
+            dev._transport = "unverified"
+        else:
+            state[13] = b"\x00"
+        with pytest.raises(code.device.UltimeaCommandError):
+            await dev.async_set_sound_mode(code.const.SoundMode.CUSTOM)
+        assert not any(g == 2 for g, _, _ in peer.trace)
+    asyncio.run(run())
+
+
+def test_apollo_custom_eq_rejects_blind_and_malformed_writes(code):
+    async def run():
+        dev, peer, _ = apollo_peer(code)
+        c, p = code.const, code.protocol
+        await dev.async_read_custom_eq(activate=True)
+        peer.trace.clear()
+        for gain in (-61, 61, 5):
+            with pytest.raises(code.device.UltimeaCommandError):
+                await dev.async_set_eq_band(0, gain)
+        for payload in (p.build_equalizer_payload((60,) * 10),
+                        p.build_equalizer_payload((70,) + (0,) * 9),
+                        p.build_equalizer_payload((10,) + (0,) * 9, profile=8),
+                        p.build_equalizer_payload((10,) + (0,) * 9, frequencies_hz=(32,)+p.EQ_FREQUENCIES_HZ[1:])):
+            with pytest.raises(code.device.UltimeaCommandError):
+                await dev._async_apollo_control(c.Feature.EQUALIZER, 4, payload)
+        assert not peer.trace
+    asyncio.run(run())
+
+
+def test_apollo_custom_eq_requires_full_matching_profile_and_exact_write_echo(code):
+    async def run():
+        dev, peer, _ = apollo_peer(code)
+        c, p = code.const, code.protocol
+        original = peer.write_gatt_char
+        async def partial(uuid, packet, response=False):
+            if packet[3:5] == b"\x02\x04":
+                peer.rx(2, 4, b"\x07")
+                return
+            await original(uuid, packet, response=response)
+        peer.write_gatt_char = partial
+        with pytest.raises(code.device.UltimeaCommandError, match="not acknowledged"):
+            await dev._async_apollo_control(c.Feature.EQUALIZER, 4, b"\x07", timeout=0.01)
+        assert dev.state.eq_band_gains_tenths_db is None
+        peer.write_gatt_char = original
+        gains = await dev.async_read_custom_eq(activate=True)
+        generation = dev._session_generation
+        payload = p.build_equalizer_payload((10,) + gains[1:])
+        async def wrong(uuid, packet, response=False):
+            if packet[3:5] == b"\x02\x04":
+                peer.rx(2, 4, p.build_equalizer_payload((20,) + gains[1:]))
+                return
+            await original(uuid, packet, response=response)
+        peer.write_gatt_char = wrong
+        with pytest.raises(code.device.UltimeaCommandError, match="not acknowledged"):
+            await dev._async_apollo_control(c.Feature.EQUALIZER, 4, payload, timeout=0.01,
+                expected_custom_curve=gains, expected_custom_generation=generation)
+        assert dev.state.eq_band_gains_tenths_db != (10,) + gains[1:]
+        # Old-session snapshots cannot authorize any edit.
+        dev._reset_safe_code_session(preserve_mode=True)
+        peer.trace.clear()
+        with pytest.raises(code.device.UltimeaCommandError, match="session changed"):
+            await dev._async_apollo_control(c.Feature.EQUALIZER, 4, payload, timeout=0.01,
+                expected_custom_curve=gains, expected_custom_generation=generation)
+        assert not any(g == 2 for g, _, _ in peer.trace)
     asyncio.run(run())
