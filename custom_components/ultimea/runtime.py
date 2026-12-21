@@ -504,6 +504,37 @@ class UltimeaDevice(BaseUltimeaDevice):
                     if not self._m20_tone_read_needed():
                         return
 
+    def _notification(self, sender: Any, payload: bytearray) -> None:
+        """Refresh Apollo standby after a physical wake on the current link."""
+        was_on = self.state.power is True
+        super()._notification(sender, payload)
+        if (not was_on and self.state.power is True and self._runtime_ready
+                and not self._stopping and self.connected and not self._active_requests
+                and self._apollo_standby_read_supported()):
+            # Regular HA power operations and refreshes already perform the GET.
+            self._async_create_runtime_task(
+                self._async_apollo_wake_standby(self._client, self._session_generation),
+                "ULTIMEA Apollo standby read after physical wake",
+                eager_start=False,
+            )
+
+    async def _async_apollo_wake_standby(self, client: Any, generation: int) -> None:
+        """One delayed read on the still-connected awake peer; never send a SET."""
+        await asyncio.sleep(0.8)
+        async with self._refresh_lock, self._sound_mode_lock, self._apollo_control_lock:
+            def same_peer() -> bool:
+                return (not self._stopping and self.connected and self._client is client
+                        and self._session_generation == generation
+                        and self._apollo_standby_read_supported()
+                        and self.state.power is True)
+            if not same_peer():
+                return
+            with self._connection_activity():
+                power = await self._async_try_query(INFO_POWER)
+                command = self._standby_read_command(power_confirmed_on=power == b"\x01")
+                if same_peer() and command is not None:
+                    await self._async_try_query(command)
+
     async def async_bluetooth_playback(self, action: int) -> None:
         """F40 only. Recheck the input after reconnect before forwarding a key."""
         async with self._input_lock:
@@ -957,10 +988,6 @@ class UltimeaDevice(BaseUltimeaDevice):
         """Decode GET responses; unknown modes must not retain stale Style state."""
         data = frame.data
         if (profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
-                and frame.command == INFO_AUTO_STANDBY):
-            # Do not interpret D80's uint16 read representation on Apollo.
-            return False
-        if (profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
                 and frame.command == INFO_BRIGHTNESS and data == b"\x00"):
             self.state.brightness = Brightness.OFF
             self.state.screen_on = False
@@ -1014,15 +1041,21 @@ class UltimeaDevice(BaseUltimeaDevice):
                    if f in profile_for_model(self.identity.model).verified_features},
             }
             mode_reply = None
+            power_confirmed_on = False
             for feature, command in query_for_feature.items():
-                if (feature is Feature.AUTO_STANDBY
-                        and profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE):
-                    continue  # no capture-backed read command yet
+                if feature is Feature.AUTO_STANDBY:
+                    standby_command = self._standby_read_command(
+                        power_confirmed_on=power_confirmed_on)
+                    if standby_command is None:
+                        continue
+                    command = standby_command
                 if (feature is Feature.TONE and profile_for_model(self.identity.model) is M20_PRO_PROFILE
                         and self.state.power is False):
                     continue
                 if self.supports(feature):
                     reply = await self._async_try_query(command)
+                    if feature is Feature.POWER:
+                        power_confirmed_on = reply == b"\x01"
                     if command == INFO_SOUND_MODE:
                         mode_reply = reply
 

@@ -63,7 +63,9 @@ from .const import (
 )
 from .models import UltimeaCapabilities, UltimeaIdentity, UltimeaState
 from .profiles import (
+    APOLLO_INFO_AUTO_STANDBY,
     APOLLO_S40_PRO_PROFILE,
+    APOLLO_STANDBY_MINUTES,
     can_turn_on,
     can_write_feature,
     decode_sound_mode_value,
@@ -643,6 +645,16 @@ class UltimeaDevice:
     def _handle_info_frame(self, frame: UltimeaFrame) -> bool:
         """Decode zero-payload GET responses used by the official app."""
         data = frame.data
+        if profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE:
+            if frame.command == APOLLO_INFO_AUTO_STANDBY:
+                if (self._apollo_standby_read_supported() and len(data) == 1
+                        and data[0] in APOLLO_STANDBY_MINUTES):
+                    self.state.standby_minutes = APOLLO_STANDBY_MINUTES[data[0]]
+                    return True
+                return False
+            if frame.command == INFO_AUTO_STANDBY:
+                # Never interpret the unrelated D80 uint16 format on Apollo.
+                return False
         if frame.command == INFO_POWER and len(data) == 1:
             self.state.power = bool(data[0])
             return True
@@ -756,6 +768,24 @@ class UltimeaDevice:
             _LOGGER.debug("ULTIMEA state query 0x%02X failed: %s", command, err)
             return None
 
+    def _apollo_standby_read_supported(self) -> bool:
+        """Only the Apollo S40 Pro V36 common-v1 capture proves this INFO."""
+        return (
+            profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE
+            and self.identity.firmware == "V36" and self.identity.protocol_version == 1
+            and self.transport == TRANSPORT_COMMON
+        )
+
+    def _standby_read_command(self, *, power_confirmed_on: bool) -> int | None:
+        """Select the model-specific standby GET, avoiding Apollo reads asleep."""
+        profile = profile_for_model(self.identity.model)
+        if profile is not APOLLO_S40_PRO_PROFILE:
+            return INFO_AUTO_STANDBY
+        if (not self._apollo_standby_read_supported() or not power_confirmed_on
+                or self.state.power is not True):
+            return None
+        return APOLLO_INFO_AUTO_STANDBY
+
     async def _async_read_model_on_current_transport(self) -> str:
         return decode_ascii(await self.async_query(GROUP_INFO, INFO_MODEL, timeout=1.5))
 
@@ -845,11 +875,19 @@ class UltimeaDevice:
             (Feature.PROMPT_SOUND, INFO_PROMPT_SOUND, lambda d: len(d) == 1 and d[0] in VALUE_TO_PROMPT_SOUND),
             (Feature.AUTO_STANDBY, INFO_AUTO_STANDBY, lambda d: len(d) >= 2),
         )
+        power_confirmed_on = False
         for feature, command, validator in probes:
-            if profile is APOLLO_S40_PRO_PROFILE and feature is Feature.AUTO_STANDBY:
-                # The Apollo uses a legacy enum SET; no standby GET is captured.
-                continue
+            if feature is Feature.AUTO_STANDBY:
+                standby_command = self._standby_read_command(
+                    power_confirmed_on=power_confirmed_on)
+                if standby_command is None:
+                    continue
+                command = standby_command
+                if profile is APOLLO_S40_PRO_PROFILE:
+                    validator = lambda d: len(d) == 1 and d[0] in APOLLO_STANDBY_MINUTES
             data = await self._async_try_query(command, timeout=0.9)
+            if feature is Feature.POWER:
+                power_confirmed_on = data == b"\x01"
             if data is not None and validator(data):
                 features.add(feature)
 
@@ -872,12 +910,18 @@ class UltimeaDevice:
             Feature.PROMPT_SOUND: INFO_PROMPT_SOUND,
             Feature.AUTO_STANDBY: INFO_AUTO_STANDBY,
         }
+        power_confirmed_on = False
         for feature, command in query_for_feature.items():
-            if (feature is Feature.AUTO_STANDBY
-                    and profile_for_model(self.identity.model) is APOLLO_S40_PRO_PROFILE):
-                continue
+            if feature is Feature.AUTO_STANDBY:
+                standby_command = self._standby_read_command(
+                    power_confirmed_on=power_confirmed_on)
+                if standby_command is None:
+                    continue
+                command = standby_command
             if self.supports(feature):
-                await self._async_try_query(command)
+                reply = await self._async_try_query(command)
+                if feature is Feature.POWER:
+                    power_confirmed_on = reply == b"\x01"
         self._async_notify_listeners()
         self._schedule_disconnect()
         return self.state
