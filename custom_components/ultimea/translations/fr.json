@@ -1,0 +1,52 @@
+{
+  "title": "ULTIMEA",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ajouter une barre de son ULTIMEA",
+        "description": "Sélectionnez une barre de son ULTIMEA découverte par Bluetooth ou entrez son adresse BLE. L'installation sonde le protocole de l'application et n'expose que les fonctionnalités auxquelles le matériel répond sans risque.",
+        "data": {"address": "Adresse Bluetooth"}
+      },
+      "bluetooth_confirm": {
+        "title": "Ajouter {name}",
+        "description": "Home Assistant va se connecter une fois pour identifier {name}, sélectionner le protocole de communication ULTIMEA approprié, et rechercher les fonctionnalités prises en charge avant de l'ajouter."
+      }
+    },
+    "error": {
+      "cannot_connect": "La connexion à la barre de son a échoué",
+      "not_supported": "Ce matériel Bluetooth n'a pas exposé un protocole de contrôle ULTIMEA pris en charge"
+    },
+    "abort": {
+      "already_configured": "Cette barre de son est déjà configurée",
+      "not_supported": "Ce matériel Bluetooth n'a pas exposé un protocole de contrôle ULTIMEA pris en charge"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options ULTIMEA",
+        "description": "Une connexion persistante permet des mises à jour en temps réel. Le mode à la demande libère la connexion à la barre de son pour l'application ULTIMEA sur le téléphone après le délai.",
+        "data": {
+          "keep_connected": "Maintenir la connexion Bluetooth active",
+          "disconnect_delay": "Délai de déconnexion en mode à la demande (secondes)",
+          "volume_max": "Volume maximum du protocole",
+          "heartbeat_interval": "Intervalle de vérification de disponibilité (secondes)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "select": {
+      "display_brightness": {"name": "Luminosité de l'écran", "state": {"dim": "Faible", "low": "Basse", "medium": "Moyenne", "normal": "Normale", "high": "Haute", "off": "Désactivée"}},
+      "screen_timeout": {"name": "Délai d'extinction de l'écran", "state": {"never": "Jamais", "5_seconds": "5 secondes", "30_seconds": "30 secondes", "60_seconds": "60 secondes"}},
+      "prompt_sound": {"name": "Son de confirmation", "state": {"none": "Aucune", "low": "Basse", "medium": "Moyenne", "high": "Haute"}},
+      "style_preset": {"name": "Style prédéfini", "state": {"flat": "Centre / Neutre", "bass": "Basses", "top": "Haut", "rock": "Rock", "right": "Droite", "classical": "Classique", "bottom": "Bas", "pop": "Pop", "left": "Gauche"}},
+      "auto_standby": {"name": "Mise en veille automatique", "state": {"never": "Jamais", "15_minutes": "15 minutes", "30_minutes": "30 minutes", "60_minutes": "60 minutes", "4_hours": "4 heures", "8_hours": "8 heures", "12_hours": "12 heures", "24_hours": "24 heures", "48_hours": "48 heures"}}
+    },
+    "number": {"bass": {"name": "Basses"}, "midrange": {"name": "Médium"}, "treble": {"name": "Aigus"}, "surround_level": {"name": "Niveau surround"}, "height_level": {"name": "Niveau des haut-parleurs orientés vers le haut"}, "equalizer_band": {"name": "EQ {frequency}"}},
+    "switch": {"xupmix": {"name": "Conversion Surround (X-Upmix)"}, "mute": {"name": "Muet"}},
+    "binary_sensor": {"observed_mute": {"name": "Muet (lecture seule)"}},
+    "sensor": {"capabilities": {"name": "Capacités"}, "style_band": {"name": "Style {frequency}"}, "observed_volume": {"name": "Volume observé (lecture seule)"}, "observed_source": {"name": "Source (lecture seule)"}, "observed_sound_mode": {"name": "Mode sonore (lecture seule)"}},
+    "button": {"style_reset": {"name": "Réinitialiser le style"}, "style_bass": {"name": "Style Basses"}, "style_rock": {"name": "Style Rock"}, "style_pop": {"name": "Style Pop"}, "style_classical": {"name": "Style Classique"}}
+  }
+}

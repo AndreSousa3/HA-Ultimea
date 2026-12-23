@@ -353,3 +353,36 @@ def test_x40_fresh_noop_does_not_send_control(code):
         assert not any(t[0] == 2 for t in peer.trace)
         assert dev.state.raw_source == 16
     asyncio.run(run())
+
+
+def test_x40_upstream_b6_reported_services_keep_connection_and_restore_state(code):
+    """Simulate the six actual upstream HA actions; no inferred packet capture."""
+    async def run():
+        evidence = json.loads((FIXTURES / "skywave_x40_v18_upstream_b6.json").read_text())
+        dev, peer, state = x40_peer(code, echo=False)
+        player = code.media_player.UltimeaMediaPlayer(dev, None)
+        c = code.const
+        session = dev._session_generation
+        for t in evidence["transactions"]:
+            start = len(peer.trace)
+            if t["feature"] == "source":
+                key, raw, cmd, info = "source", "raw_source", c.CMD_SOURCE, c.INFO_SOURCE
+                call = player.async_select_source(t["action"])
+            elif t["feature"] == "sound_mode":
+                key, raw, cmd, info = "mode", "raw_sound_mode", c.CMD_SOUND_MODE, c.INFO_SOUND_MODE
+                call = player.async_select_sound_mode(t["action"])
+            else:
+                key, raw, cmd, info = "raw", "raw_volume", c.CMD_VOLUME, c.INFO_VOLUME
+                call = player.async_volume_down() if t["action"] == "down" else player.async_volume_up()
+            assert state[key] == t["before"]
+            await call
+            assert getattr(dev.state, raw) == state[key] == t["after"]
+            assert peer.is_connected and dev._session_generation == session
+            trace = peer.trace[start:]
+            write = (2, cmd, bytes([t["after"]]))
+            assert [x for x in trace if x[0] == 2] == [write]
+            query = (1, info, b"")
+            assert query in trace[:trace.index(write)]
+            assert query in trace[trace.index(write) + 1:]
+        assert (state["source"], state["mode"], state["raw"]) == (16, 1, 10)
+    asyncio.run(run())

@@ -4,6 +4,33 @@ All notable changes to this project are documented here.
 
 The project uses calendar versioning for public releases: `YYYY.MM.DD` with patch suffixes when needed.
 
+## 2026.12.23
+
+Stable release incorporating the November–December beta series since 2026.10.10.2. Existing entities and configuration entries are retained; no re-pairing is required. The underlying control logic is unchanged from 2026.12.21b6.
+
+### New and improved device support
+
+- **Apollo S40 Pro (V36, #45):** reachable BLE power, volume, mute, five inputs, six standard modes, display/prompt/standby settings, nine Style presets and ten independent Custom EQ bands. @Diablec [confirmed on b6](https://github.com/Chreece/HA-Ultimea/issues/45#issuecomment-7960554763) that Rock and all ten individually edited EQ bands restore after reload while on and after a reload while off followed by wake. The active curve is read directly without changing modes. No account needed; cloud preset storage, BassMX and playback SETs remain unsupported.
+- **Skywave X40 (V18, #54):** @TeddyZee [confirmed six normal live actions on exact upstream b6](https://github.com/Chreece/HA-Ultimea/issues/54#issuecomment-7981794846): eARC/HDMI IN both directions, Movie/Music both directions and volume down/up (10→9→10). BLE stayed connected; no ULTIMEA errors/warnings were reported. Five inputs, six modes including Standard, live-session power, and bounded relative volume remain scoped to common-v1 V18. Power and extended volume bounds were not retested on upstream b6; mute is read-only and no absolute slider is enabled.
+- **Poseidon M20 Pro (#46):** dedicated profile, 0–31 volume, four inputs, six modes, three tone controls and Mute switch. @riesemann confirmed the mute switch and EQ availability after power cycling. **Skywave F40 (#47):** power off, volume/mute/input/mode controls, X-Upmix, five audio sliders, and Bluetooth Play/Pause/Next/Previous. @rpi4aosp14-create confirmed all five sliders; Previous Track is capture-backed but still needs explicit HA confirmation.
+- **Poseidon M100 (#48):** six modes, power off, volume/mute, four inputs, X-Upmix, tone/surround, retained scalar state and improved idle connection handling. @ReplicaObscura confirmed the original five modes and reconnect fixes; additional controls are capture-backed and await HA confirmation. BLE wake stays disabled.
+- **Poseidon D80 (non-Boom, #44):** dedicated D80 profile without X-Upmix, based on @knielsen1967's local hardware tests; upstream regression feedback still welcome. **Poseidon D50 (#43):** capture-backed basic controls and advanced mode selection (not curve editing), with a conservative default raw volume limit of 15. **Poseidon M60:** capture-backed basic controls. D50 and M60 require further HA hardware feedback. **Aura A60 Pro (#40):** dedicated read-only status, based on @joaovorocha's V57 diagnostics.
+- The common protocol registry, signed-level and EQ/Style operations and guarded transaction adapters now replace model-name branching without expanding verified capabilities. Unknown models remain read-only. The shared D80 full-curve INFO path retains the established scalar fallback; the new full-curve reply was hardware-confirmed on Apollo, not on D80.
+
+### Localization and validation
+
+- Add complete French localization contributed by @Diablec ([#45](https://github.com/Chreece/HA-Ultimea/issues/45#issuecomment-7960554763)); preserve Home Assistant's `{frequency}` placeholders and polish a few labels. Check all translation keys and placeholders against the English strings.
+- Add simulated regression scenarios for the reported upstream X40 service calls and Apollo ten-band/Style reload and wake restoration. No raw packets or unreported gain values are attributed to contributors.
+
+### Before updating
+
+- **Review volume automations.** Apollo V36 and F40 defaults changed from 49 to 100. A percentage such as 40% may now send raw 40 instead of raw 20. Explicit lower limits are retained; set the maximum to 49 to keep the previous mapping. M20 Pro limits are capped at its confirmed hardware maximum of 31. Updating itself sends no volume command.
+- Hardware confirmations above are specific to the tested models/firmware and scenarios. Some features remain capture-backed or experimental; see the support table and open issues. Keep Bluetooth connected for X40; never assume BLE wake after deep standby or an unverified maximum volume.
+
+### Contributors
+
+Thanks to @Diablec (Apollo S40 Pro and French translation), @TeddyZee (X40 fork, mappings and upstream live tests), @riesemann (M20 Pro), @rpi4aosp14-create (F40), @ReplicaObscura (M100), @knielsen1967 (non-Boom D80), @jsamonas (D50 reports) and @joaovorocha (A60 Pro diagnostics), and to everyone who reported problems, shared captures and helped test the integration.
+
 ## 2026.12.21b6
 
 - **Shared protocol architecture:** central model registry, declarative feature/transaction policies, shared signed-level and EQ/Style operations, and reusable guarded-echo and live-readback adapters. Existing registered models reuse the same implementation; retain each capture-backed capability, enum, preset list, limit, transport/session guard and confirmation policy.

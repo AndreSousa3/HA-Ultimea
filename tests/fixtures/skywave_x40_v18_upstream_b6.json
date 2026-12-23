@@ -1,0 +1,21 @@
+{
+  "model": "Skywave X40",
+  "model_number": "U4124",
+  "firmware": "V18",
+  "protocol_version": 1,
+  "transport": "common_8d11_8d22",
+  "home_assistant": "2026.12.3",
+  "integration": "2026.12.21b6",
+  "commit": "e3ea4ceff3ac10ded0e59c681a5c86ae6ca63542",
+  "issue": 54,
+  "comment": 7981794846,
+  "evidence": "TeddyZee's six upstream HA service calls and immediate diagnostic state readbacks, not an independent packet capture. Connected after every action; no ULTIMEA warnings/errors reported. Power, mute, maximum and out-of-range volume not tested.",
+  "transactions": [
+    {"feature": "source", "action": "HDMI IN", "before": 16, "after": 5},
+    {"feature": "source", "action": "eARC", "before": 5, "after": 16},
+    {"feature": "sound_mode", "action": "Music", "before": 1, "after": 2},
+    {"feature": "sound_mode", "action": "Movie", "before": 2, "after": 1},
+    {"feature": "volume", "action": "down", "before": 10, "after": 9},
+    {"feature": "volume", "action": "up", "before": 9, "after": 10}
+  ]
+}

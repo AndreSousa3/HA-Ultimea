@@ -984,3 +984,55 @@ def test_apollo_custom_eq_requires_full_matching_profile_and_exact_write_echo(co
                 expected_custom_curve=gains, expected_custom_generation=generation)
         assert not any(g == 2 for g, _, _ in peer.trace)
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("mode", ["Style", "Custom EQ"])
+def test_apollo_b6_reported_style_and_all_ten_bands_restore_after_reload_and_wake(code, mode):
+    """Model the contributor's scenario; distinct gains here are synthetic."""
+    async def run():
+        dev, peer, state = apollo_peer(code)
+        player = code.media_player.UltimeaMediaPlayer(dev, None)
+        entry = SimpleNamespace(runtime_data=SimpleNamespace(device=dev))
+        numbers, selects = [], []
+        await code.number.async_setup_entry(None, entry, numbers.extend)
+        await code.select.async_setup_entry(None, entry, selects.extend)
+        style = next(e for e in selects if e.entity_description.feature is code.const.Feature.STYLE)
+        gains = [-6, -5, -4, -3, -2, -1, 1, 2, 3, 4]
+        await player.async_select_sound_mode(mode)
+        if mode == "Style":
+            await style.async_select_option("classical")
+            await style.async_select_option("rock")
+        else:
+            for number, gain in zip(numbers, gains, strict=True):
+                await number.async_set_native_value(gain)
+
+        def assert_restored():
+            assert player.sound_mode == mode
+            if mode == "Style":
+                assert style.current_option == "rock"
+                assert not any(n.available for n in numbers)
+            else:
+                assert style.current_option is None
+                assert [n.native_value for n in numbers] == gains
+
+        assert_restored()
+        # Clear session-dependent observations, never reselect a mode on refresh.
+        dev._reset_safe_code_session()
+        peer.trace.clear()
+        await dev.async_refresh_state()
+        assert_restored()
+        assert not any(group == 2 for group, _, _ in peer.trace)
+        # Simulate the power-off/reload/wake sequence with persisted device curves.
+        state[13] = b"\x00"
+        peer.rx(2, code.const.CMD_POWER, b"\x00")
+        dev._reset_safe_code_session()
+        peer.trace.clear()
+        await dev.async_refresh_state()
+        assert not any(n.available for n in numbers)
+        assert not any(group == 2 for group, _, _ in peer.trace)
+        state[13] = b"\x01"
+        peer.rx(2, code.const.CMD_POWER, b"\x01")
+        await dev.async_refresh_state()
+        assert_restored()
+        assert not any(group == 2 for group, _, _ in peer.trace)
+    asyncio.run(run())
