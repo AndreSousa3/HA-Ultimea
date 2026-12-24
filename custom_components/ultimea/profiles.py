@@ -82,6 +82,7 @@ POSEIDON_M20_PRO_MODEL = "Poseidon M20 Pro"
 APOLLO_S40_PRO_MODEL = "Apollo S40 Pro"
 SKYWAVE_F40_MODEL = "Skywave F40"
 SKYWAVE_X40_MODEL = "Skywave X40"
+SKYWAVE_X50_MODEL = "Skywave X50"
 POSEIDON_D70_MODEL = "Poseidon D70"
 POSEIDON_M60_MODEL = "Poseidon M60"
 AURA_A40_MODEL = "Aura A40"
@@ -367,6 +368,7 @@ class UltimeaModelProfile:
     raw_volume_ceiling: int | None = None
     enforce_raw_volume_ceiling: bool = False
     unknown_volume_max: bool = False
+    raw_selectors_only: bool = False
     display_off: bool = False
     standby_values: Mapping[int, int] = field(default_factory=dict)
     tone_reads_awake_only: bool = False
@@ -427,6 +429,8 @@ class UltimeaModelProfile:
 
     def encode_sound_mode(self, mode: SoundMode) -> int | None:
         """Return the profile's explicitly mapped sound-mode wire value."""
+        if self.raw_selectors_only:
+            return None
         if self.sound_mode_values:
             return self.sound_mode_values.get(mode)
         if self.sound_mode_read_values:
@@ -435,6 +439,8 @@ class UltimeaModelProfile:
 
     def decode_sound_mode(self, value: int) -> SoundMode | None:
         """Decode a sound-mode value without assuming D80 custom IDs."""
+        if self.raw_selectors_only:
+            return None
         if self.sound_mode_read_values:
             return self.sound_mode_read_values.get(value)
         values = self.sound_mode_values or SOUND_MODE_TO_VALUE
@@ -743,6 +749,20 @@ F40_PROFILE = UltimeaModelProfile(
     power_off_disconnect_fallback=False,
 )
 
+# U422A: the app identifies this product, but no X50 wire mapping has
+# been confirmed. Preserve raw selectors for diagnostics and never borrow
+# X40 V18 controls, even on a matching firmware or protocol number.
+X50_PROFILE = UltimeaModelProfile(
+    key="skywave_x50",
+    model_number="U422A",
+    verified=False,
+    unknown_volume_max=True,
+    observed_state_sensors=True,
+    raw_selectors_only=True,
+    power_on_supported=False,
+    power_off_disconnect_fallback=False,
+)
+
 GENERIC_COMMON_PROFILE = UltimeaModelProfile(key="generic_common", verified=False)
 
 
@@ -755,6 +775,11 @@ MODEL_PROFILES = {
     POSEIDON_M60_MODEL.casefold(): M60_PROFILE,
     SKYWAVE_F40_MODEL.casefold(): F40_PROFILE,
     SKYWAVE_X40_MODEL.casefold(): X40_PROFILE,
+    SKYWAVE_X50_MODEL.casefold(): X50_PROFILE,
+    "skywave x50 ble": X50_PROFILE,
+    "ultimea skywave x50": X50_PROFILE,
+    "ultimea skywave x50 ble": X50_PROFILE,
+    "u422a": X50_PROFILE,
     APOLLO_S40_PRO_MODEL.casefold(): APOLLO_S40_PRO_PROFILE,
     POSEIDON_M20_PRO_MODEL.casefold(): M20_PRO_PROFILE,
     AURA_A40_MODEL.casefold(): A40_PROFILE,
@@ -807,6 +832,8 @@ def decode_source_value(
 ) -> Source | None:
     """Decode source values without mixing CONTROL and INFO enums."""
     profile = profile_for_model(model)
+    if profile.raw_selectors_only:
+        return None
     if info:
         # Explicit model read enums override generic mappings. In particular,
         # never mislabel unsupported HDMI/ARC values on the Aura A40.
@@ -853,6 +880,8 @@ def sound_mode_value_for_model(model: str | None, mode: SoundMode) -> int | None
 def sound_modes_for_model(model: str | None) -> tuple[SoundMode, ...]:
     """Return the sound modes proven selectable for this exact model."""
     profile = profile_for_model(model)
+    if profile.raw_selectors_only:
+        return ()
     if profile.sound_mode_values:
         return tuple(profile.sound_mode_values)
     if profile.sound_mode_read_values:

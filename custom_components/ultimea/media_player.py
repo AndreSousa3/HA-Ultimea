@@ -224,7 +224,8 @@ class UltimeaMediaPlayer(UltimeaEntity, MediaPlayerEntity):
         return _dynamic_media_picture(
             self.device.state.source,
             self.device.state.sound_mode,
-            self.device.state.raw_sound_mode,
+            None if profile_for_model(self.device.identity.model).raw_selectors_only
+            else self.device.state.raw_sound_mode,
         )
 
     @property
