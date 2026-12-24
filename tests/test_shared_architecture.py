@@ -10,7 +10,8 @@ from test_apollo_capture_followup import apollo_peer
 
 def test_registry_preserves_no_write_boundary_and_profile_maps(code):
     p, c = code.profiles, code.const
-    assert len(p.MODEL_PROFILES) == 12
+    assert len(p.MODEL_PROFILES) == 17  # 13 products and four X50 aliases
+    assert len({profile.key for profile in p.MODEL_PROFILES.values()}) == 13
     for name, profile in p.MODEL_PROFILES.items():
         assert p.profile_for_model(" " + name.upper() + " ") is profile
         assert p.writable_features_for_model(name, list(c.Feature)) == profile.verified_features
